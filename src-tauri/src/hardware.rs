@@ -50,7 +50,7 @@ impl HardwareProbeCache {
             disabled.push(failed);
         }
 
-        let updated = recompute_capability(remaining, disabled);
+        let updated = recompute_capability(remaining, disabled, current.supports_hdr_tonemap);
         logger::warn(
             "hardware",
             format!(
@@ -122,6 +122,7 @@ fn is_hevc_encoder(kind: EncoderKind) -> bool {
 pub fn recompute_capability(
     available_encoders: Vec<EncoderKind>,
     disabled_encoders: Vec<EncoderKind>,
+    supports_hdr_tonemap: bool,
 ) -> HardwareCapability {
     let preferred_h264 = available_encoders
         .iter()
@@ -185,6 +186,7 @@ pub fn recompute_capability(
         disabled_encoders,
         using_software_fallback,
         probe_summary,
+        supports_hdr_tonemap,
     }
 }
 
@@ -312,7 +314,45 @@ async fn list_supported_encoders() -> Result<HashSet<String>, AppError> {
     Ok(parse_listed_encoders(&stdout))
 }
 
-async fn probe_encoder_live(kind: EncoderKind) -> bool {
+/// Parses filter names from `ffmpeg -hide_banner -filters` output.
+pub fn parse_listed_filters(stdout: &str) -> HashSet<String> {
+    let mut set = HashSet::new();
+    for line in stdout.lines() {
+        let trimmed = line.trim_start();
+        let mut parts = trimmed.split_whitespace();
+        if let (Some(flags), Some(name)) = (parts.next(), parts.next()) {
+            let valid_flags = (flags.len() == 2 || flags.len() == 3)
+                && flags.chars().all(|ch| matches!(ch, 'T' | 'S' | 'C' | '.'));
+            if valid_flags {
+                set.insert(name.to_string());
+            }
+        }
+    }
+    set
+}
+
+async fn list_supported_filters() -> HashSet<String> {
+    let Ok(mut cmd) = sidecar::build_tokio_ffmpeg_command() else {
+        return HashSet::new();
+    };
+    cmd.arg("-hide_banner")
+        .arg("-filters")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+
+    match tokio::time::timeout(Duration::from_secs(8), cmd.output()).await {
+        Ok(Ok(output)) if output.status.success() => {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            parse_listed_filters(&stdout)
+        }
+        _ => HashSet::new(),
+    }
+}
+
+/// Runs a 1-frame no-disk liveness probe for `kind` to verify hardware driver/encoder health.
+pub async fn probe_encoder_live(kind: EncoderKind) -> bool {
     let Ok(mut cmd) = sidecar::build_tokio_ffmpeg_command() else {
         return false;
     };
@@ -348,7 +388,9 @@ async fn probe_encoder_live(kind: EncoderKind) -> bool {
 
 /// Runs a 2-step cross-platform hardware acceleration probe and records strictly verified encoders.
 pub async fn detect_hardware_capability() -> Result<HardwareCapability, AppError> {
-    let listed = list_supported_encoders().await?;
+    let (listed_res, filters) = tokio::join!(list_supported_encoders(), list_supported_filters());
+    let listed = listed_res?;
+    let supports_hdr_tonemap = filters.contains("zscale") && filters.contains("tonemap");
     let mut available_encoders = Vec::new();
 
     for &candidate in platform_h264_candidates() {
@@ -372,12 +414,14 @@ pub async fn detect_hardware_capability() -> Result<HardwareCapability, AppError
         available_encoders.push(EncoderKind::Libx265);
     }
 
-    let capability = recompute_capability(available_encoders, Vec::new());
+    let capability = recompute_capability(available_encoders, Vec::new(), supports_hdr_tonemap);
     logger::info(
         "hardware",
         format!(
-            "编码器探测完成: {} (可用列表: {:?})",
-            capability.probe_summary, capability.available_encoders
+            "编码器探测完成: {} (可用列表: {:?}, HDR色调映射: {})",
+            capability.probe_summary,
+            capability.available_encoders,
+            capability.supports_hdr_tonemap
         ),
     );
     Ok(capability)
@@ -424,8 +468,24 @@ Encoders:
     }
 
     #[test]
+    fn parses_ffmpeg_filters_for_hdr_tonemap() {
+        let sample = r#"
+Filters:
+  T.. = Timeline support
+  ..S = Slice threading
+ ... colorspace        V->V       Convert between colorspaces.
+ .S. tonemap           V->V       Conversion to/from different dynamic ranges.
+ .S  zscale            V->V       Apply resizing, colorspace and bit depth conversion.
+"#;
+        let parsed = parse_listed_filters(sample);
+        assert!(parsed.contains("zscale"));
+        assert!(parsed.contains("tonemap"));
+        assert!(parsed.contains("colorspace"));
+    }
+
+    #[test]
     fn select_encoder_honors_strict_availability_and_fallback() {
-        let cap_hw_only = recompute_capability(vec![EncoderKind::H264Videotoolbox], vec![]);
+        let cap_hw_only = recompute_capability(vec![EncoderKind::H264Videotoolbox], vec![], true);
         assert_eq!(
             cap_hw_only.preferred_h264,
             Some(EncoderKind::H264Videotoolbox)
@@ -443,8 +503,9 @@ Encoders:
             None
         );
 
-        let empty_cap = recompute_capability(vec![], vec![]);
+        let empty_cap = recompute_capability(vec![], vec![], false);
         assert_eq!(empty_cap.preferred_h264, None);
+        assert!(!empty_cap.supports_hdr_tonemap);
         assert!(matches!(
             select_encoder(&empty_cap, VideoCodecChoice::H264, true),
             Err(AppError::NoAvailableEncoder { .. })
@@ -463,6 +524,7 @@ Encoders:
                     EncoderKind::Libx264,
                 ],
                 vec![],
+                true,
             ));
         }
 

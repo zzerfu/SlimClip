@@ -37,6 +37,9 @@ interface TaskStoreActions {
   markTaskCancelled: (taskId: string) => void;
   markTaskFailed: (taskId: string, error: string) => void;
   markMissingFilesFailed: (missingTaskIds: string[]) => void;
+  markMissingOutputsFailed: (
+    entries: Array<{ taskId: string; error: string }>,
+  ) => void;
   resetTaskForRetry: (taskId: string, options: CompressionOptions) => void;
   setGlobalOptions: (patch: Partial<CompressionOptions>) => void;
   applyGlobalOptionsToQueuedTasks: () => void;
@@ -61,6 +64,8 @@ const DEFAULT_OPTIONS: CompressionOptions = {
   stripAudio: false,
   keepAllAudioTracks: false,
   downmixStereo: true,
+  hdrMode: "auto",
+  preserveSubtitlesAndChapters: true,
 };
 
 function updateSingleTask(
@@ -355,6 +360,40 @@ export const useTaskStore = create<TaskStore>()(
                   }
                 : task,
             ),
+          };
+        }),
+
+      markMissingOutputsFailed: (entries) =>
+        set((state) => {
+          if (entries.length === 0) {
+            return state;
+          }
+          const errorById = new Map(entries.map((e) => [e.taskId, e.error]));
+          const selectedMissing =
+            state.selectedCompareTaskId !== null &&
+            errorById.has(state.selectedCompareTaskId);
+          return {
+            tasks: state.tasks.map((task) => {
+              const err = errorById.get(task.id);
+              if (!err) {
+                return task;
+              }
+              return {
+                ...task,
+                status: "failed" as const,
+                progress: 0,
+                outputPath: null,
+                result: null,
+                speed: null,
+                fps: null,
+                bitrate: null,
+                recoveredFromInterrupt: false,
+                error: err,
+              };
+            }),
+            selectedCompareTaskId: selectedMissing
+              ? null
+              : state.selectedCompareTaskId,
           };
         }),
 

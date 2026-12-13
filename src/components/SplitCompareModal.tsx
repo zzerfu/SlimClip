@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -32,6 +38,10 @@ interface SplitCompareModalProps {
 type CompareViewMode = "split" | "side";
 type AudioSource = "orig" | "comp";
 const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
+const DRIFT_DEADBAND_SEC = 0.06;
+const DRIFT_HARD_SYNC_SEC = 0.45;
+const HARD_SYNC_COOLDOWN_MS = 1500;
+const RATE_NUDGE_FACTOR = 0.04;
 
 export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -39,9 +49,18 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
   const compVideoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
+  const splitRafRef = useRef<number | null>(null);
+  const pendingSplitClientXRef = useRef<number | null>(null);
+  const playRequestIdRef = useRef(0);
+  const desiredPlayingRef = useRef(false);
+  const playbackRateRef = useRef(1);
+  const lastHardSyncAtRef = useRef(0);
+  const pendingOrigSeekRef = useRef<number | null>(null);
+  const pendingCompSeekRef = useRef<number | null>(null);
 
   const [viewMode, setViewMode] = useState<CompareViewMode>("split");
   const [splitPercent, setSplitPercent] = useState(50);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [mediaState, setMediaState] = useState<{
     key: string;
     origSrc: string;
@@ -172,6 +191,7 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
 
   useEffect(() => {
     const rate = playbackRate;
+    playbackRateRef.current = rate;
     if (origVideoRef.current) {
       origVideoRef.current.playbackRate = rate;
     }
@@ -191,42 +211,304 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
     }
   }, [origMuted, compMuted, volume, viewMode, origSrc, compSrc]);
 
+  useEffect(() => {
+    playRequestIdRef.current += 1;
+    desiredPlayingRef.current = false;
+    pendingOrigSeekRef.current = null;
+    pendingCompSeekRef.current = null;
+    lastHardSyncAtRef.current = 0;
+  }, [mediaKey, viewMode]);
+
+  useEffect(() => {
+    return () => {
+      if (splitRafRef.current !== null) {
+        cancelAnimationFrame(splitRafRef.current);
+        splitRafRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || viewMode !== "split" || !origSrc || !compSrc || loadError) {
+      return;
+    }
+    const el = stageRef.current;
+    if (!el) {
+      return;
+    }
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) {
+        return;
+      }
+      const nextWidth = Math.round(entry.contentRect.width);
+      const nextHeight = Math.round(entry.contentRect.height);
+      if (nextWidth <= 0 || nextHeight <= 0) {
+        return;
+      }
+      setStageSize((prev) =>
+        prev.width === nextWidth && prev.height === nextHeight
+          ? prev
+          : { width: nextWidth, height: nextHeight },
+      );
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [isOpen, viewMode, origSrc, compSrc, loadError]);
+
   const pauseBoth = useCallback(() => {
-    origVideoRef.current?.pause();
-    compVideoRef.current?.pause();
+    playRequestIdRef.current += 1;
+    desiredPlayingRef.current = false;
+    const orig = origVideoRef.current;
+    const comp = compVideoRef.current;
+    const baseRate = playbackRateRef.current;
+    orig?.pause();
+    comp?.pause();
+    if (orig) {
+      orig.playbackRate = baseRate;
+    }
+    if (comp) {
+      comp.playbackRate = baseRate;
+      if (
+        orig &&
+        !orig.seeking &&
+        !comp.seeking &&
+        comp.readyState >= 1 &&
+        Math.abs(comp.currentTime - orig.currentTime) > 0.05
+      ) {
+        comp.currentTime = orig.currentTime;
+      }
+    }
     setIsPlaying(false);
   }, [setIsPlaying]);
 
   const togglePlay = useCallback(async () => {
     const orig = origVideoRef.current;
     const comp = compVideoRef.current;
-    if (!orig || !comp) {
+    if (!orig || !comp || loadError) {
       return;
     }
 
-    if (isPlaying) {
+    if (desiredPlayingRef.current || isPlaying) {
       pauseBoth();
       return;
     }
 
-    comp.currentTime = orig.currentTime;
+    pendingOrigSeekRef.current = null;
+    pendingCompSeekRef.current = null;
+    const baseRate = playbackRateRef.current;
+    orig.playbackRate = baseRate;
+    comp.playbackRate = baseRate;
+
+    const atEnd =
+      orig.ended ||
+      comp.ended ||
+      (duration > 0 && orig.currentTime >= duration - 0.05);
+    if (atEnd) {
+      orig.currentTime = 0;
+      comp.currentTime = 0;
+      setCurrentTime(0);
+    } else if (
+      !comp.seeking &&
+      comp.readyState >= 1 &&
+      Math.abs(comp.currentTime - orig.currentTime) > 0.04
+    ) {
+      comp.currentTime = orig.currentTime;
+    }
+
+    lastHardSyncAtRef.current = performance.now();
+    const reqId = ++playRequestIdRef.current;
+    desiredPlayingRef.current = true;
     try {
       await Promise.all([orig.play(), comp.play()]);
+      if (
+        playRequestIdRef.current !== reqId ||
+        !desiredPlayingRef.current ||
+        origVideoRef.current !== orig ||
+        compVideoRef.current !== comp
+      ) {
+        orig.pause();
+        comp.pause();
+        return;
+      }
       setIsPlaying(true);
     } catch {
-      pauseBoth();
+      if (playRequestIdRef.current === reqId) {
+        pauseBoth();
+      }
     }
-  }, [isPlaying, pauseBoth, setIsPlaying]);
+  }, [duration, isPlaying, loadError, pauseBoth, setCurrentTime, setIsPlaying]);
+
+  const handleVideoEnded = useCallback(
+    (endedSource: "orig" | "comp") => {
+      playRequestIdRef.current += 1;
+      desiredPlayingRef.current = false;
+      pendingOrigSeekRef.current = null;
+      pendingCompSeekRef.current = null;
+      const orig = origVideoRef.current;
+      const comp = compVideoRef.current;
+      const baseRate = playbackRateRef.current;
+      orig?.pause();
+      comp?.pause();
+      if (orig) {
+        orig.playbackRate = baseRate;
+      }
+      if (comp) {
+        comp.playbackRate = baseRate;
+      }
+
+      const endedEl = endedSource === "orig" ? orig : comp;
+      const finiteDurations = [orig?.duration, comp?.duration].filter(
+        (d): d is number =>
+          typeof d === "number" && Number.isFinite(d) && d > 0,
+      );
+      const syncEndTime =
+        finiteDurations.length > 0
+          ? Math.min(...finiteDurations)
+          : (endedEl?.currentTime ?? 0);
+
+      if (
+        orig &&
+        !orig.seeking &&
+        Math.abs(orig.currentTime - syncEndTime) > 0.04
+      ) {
+        orig.currentTime = syncEndTime;
+      }
+      if (
+        comp &&
+        !comp.seeking &&
+        Math.abs(comp.currentTime - syncEndTime) > 0.04
+      ) {
+        comp.currentTime = syncEndTime;
+      }
+      setCurrentTime(syncEndTime);
+      setIsPlaying(false);
+    },
+    [setCurrentTime, setIsPlaying],
+  );
+
+  const handleVideoError = useCallback(
+    (source: "orig" | "comp", event: SyntheticEvent<HTMLVideoElement>) => {
+      pauseBoth();
+      if (!mediaKey) {
+        return;
+      }
+      const code = event.currentTarget.error?.code;
+      const reason =
+        code === 1
+          ? "媒体加载被中断"
+          : code === 2
+            ? "本地文件读取失败（可能已被移动或权限受限）"
+            : code === 3
+              ? "视频解码出错，文件可能已损坏"
+              : "当前系统内置播放器不支持该视频封装或编码格式，可点击下方「在文件夹中显示成品」使用系统播放器查看";
+      const label = source === "orig" ? "原片" : "压缩成品";
+      setErrorState({ key: mediaKey, message: `${label}${reason}` });
+    },
+    [mediaKey, pauseBoth],
+  );
+
+  const handleOrigTimeUpdate = useCallback(
+    (event: SyntheticEvent<HTMLVideoElement>) => {
+      const orig = event.currentTarget;
+      const t = orig.currentTime;
+      if (pendingOrigSeekRef.current === null) {
+        setCurrentTime(t);
+      }
+
+      const comp = compVideoRef.current;
+      if (!comp || orig.seeking || comp.seeking || comp.readyState < 2) {
+        return;
+      }
+
+      const baseRate = playbackRateRef.current;
+      if (orig.paused || comp.paused) {
+        if (comp.playbackRate !== baseRate) {
+          comp.playbackRate = baseRate;
+        }
+        return;
+      }
+
+      const diff = t - comp.currentTime;
+      const absDiff = Math.abs(diff);
+
+      if (absDiff <= DRIFT_DEADBAND_SEC) {
+        if (comp.playbackRate !== baseRate) {
+          comp.playbackRate = baseRate;
+        }
+        return;
+      }
+
+      if (absDiff <= DRIFT_HARD_SYNC_SEC) {
+        const factor = diff > 0 ? 1 + RATE_NUDGE_FACTOR : 1 - RATE_NUDGE_FACTOR;
+        const nudgedRate = Math.max(0.25, Math.min(4, baseRate * factor));
+        if (Math.abs(comp.playbackRate - nudgedRate) > 0.005) {
+          comp.playbackRate = nudgedRate;
+        }
+        return;
+      }
+
+      if (comp.playbackRate !== baseRate) {
+        comp.playbackRate = baseRate;
+      }
+      const now = performance.now();
+      if (now - lastHardSyncAtRef.current >= HARD_SYNC_COOLDOWN_MS) {
+        lastHardSyncAtRef.current = now;
+        comp.currentTime = t;
+      }
+    },
+    [setCurrentTime],
+  );
+
+  const handleVideoSeeked = useCallback((source: "orig" | "comp") => {
+    const video =
+      source === "orig" ? origVideoRef.current : compVideoRef.current;
+    const pendingRef =
+      source === "orig" ? pendingOrigSeekRef : pendingCompSeekRef;
+    const next = pendingRef.current;
+    if (next === null || !video || video.seeking || video.readyState < 1) {
+      return;
+    }
+    pendingRef.current = null;
+    if (Math.abs(video.currentTime - next) >= 0.005) {
+      video.currentTime = next;
+    }
+  }, []);
 
   const seekBoth = useCallback(
     (nextTime: number) => {
       const clamped = Math.max(0, Math.min(duration || 0, nextTime));
-      if (origVideoRef.current) {
-        origVideoRef.current.currentTime = clamped;
+      const orig = origVideoRef.current;
+      const comp = compVideoRef.current;
+      const baseRate = playbackRateRef.current;
+
+      if (orig) {
+        orig.playbackRate = baseRate;
+        if (orig.readyState >= 1 && !orig.seeking) {
+          pendingOrigSeekRef.current = null;
+          if (Math.abs(orig.currentTime - clamped) >= 0.005) {
+            orig.currentTime = clamped;
+          }
+        } else {
+          pendingOrigSeekRef.current = clamped;
+        }
       }
-      if (compVideoRef.current) {
-        compVideoRef.current.currentTime = clamped;
+
+      if (comp) {
+        comp.playbackRate = baseRate;
+        if (comp.readyState >= 1 && !comp.seeking) {
+          pendingCompSeekRef.current = null;
+          if (Math.abs(comp.currentTime - clamped) >= 0.005) {
+            comp.currentTime = clamped;
+          }
+        } else {
+          pendingCompSeekRef.current = clamped;
+        }
       }
+
+      lastHardSyncAtRef.current = performance.now();
       setCurrentTime(clamped);
     },
     [duration, setCurrentTime],
@@ -235,19 +517,54 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
   const nudgeStep = useCallback(
     (deltaSeconds: number) => {
       pauseBoth();
-      seekBoth(currentTime + deltaSeconds);
+      const baseTime =
+        pendingOrigSeekRef.current ??
+        origVideoRef.current?.currentTime ??
+        currentTime;
+      seekBoth(baseTime + deltaSeconds);
     },
     [currentTime, pauseBoth, seekBoth],
   );
 
-  const updateSplitFromClientX = (clientX: number) => {
+  const applySplitFromClientX = useCallback((clientX: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) {
       return;
     }
     const pct = ((clientX - rect.left) / rect.width) * 100;
     setSplitPercent(Math.max(0, Math.min(100, pct)));
-  };
+  }, []);
+
+  const scheduleSplitFromClientX = useCallback(
+    (clientX: number) => {
+      pendingSplitClientXRef.current = clientX;
+      if (splitRafRef.current !== null) {
+        return;
+      }
+      splitRafRef.current = requestAnimationFrame(() => {
+        splitRafRef.current = null;
+        const nextX = pendingSplitClientXRef.current;
+        pendingSplitClientXRef.current = null;
+        if (nextX !== null) {
+          applySplitFromClientX(nextX);
+        }
+      });
+    },
+    [applySplitFromClientX],
+  );
+
+  const stopDraggingSplit = useCallback(() => {
+    draggingRef.current = false;
+    if (splitRafRef.current !== null) {
+      cancelAnimationFrame(splitRafRef.current);
+      splitRafRef.current = null;
+    }
+    const lastX = pendingSplitClientXRef.current;
+    pendingSplitClientXRef.current = null;
+    if (lastX !== null) {
+      applySplitFromClientX(lastX);
+    }
+  }, [applySplitFromClientX]);
 
   if (!task || !task.result) {
     return null;
@@ -258,10 +575,14 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
   const isSaved = deltaBytes >= 0;
   const absBytes = Math.abs(deltaBytes);
   const absPercent = Math.abs((1 - result.compressionRatio) * 100);
+  const hasMeasuredStage = stageSize.width > 0 && stageSize.height > 0;
+  const clipWidthPx = hasMeasuredStage
+    ? Math.round((stageSize.width * splitPercent) / 100)
+    : 0;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm dark:bg-black/85"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 dark:bg-black/85"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -344,77 +665,113 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
               正在授权并加载本地视频对比流...
             </div>
           ) : viewMode === "split" ? (
-            <div
-              ref={stageRef}
-              onPointerDown={(e) => {
-                draggingRef.current = true;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                updateSplitFromClientX(e.clientX);
-              }}
-              onPointerMove={(e) => {
-                if (draggingRef.current) {
-                  updateSplitFromClientX(e.clientX);
-                }
-              }}
-              onPointerUp={() => {
-                draggingRef.current = false;
-              }}
-              className="relative mx-auto aspect-video max-h-[60vh] w-full cursor-ew-resize select-none overflow-hidden rounded-xl border border-zinc-800 bg-black"
-            >
-              <video
-                ref={compVideoRef}
-                src={compSrc}
-                muted={compMuted}
-                playsInline
-                preload="metadata"
-                onEnded={() => setIsPlaying(false)}
-                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
-              />
-
-              <video
-                ref={origVideoRef}
-                src={origSrc}
-                muted={origMuted}
-                playsInline
-                preload="metadata"
-                onLoadedMetadata={(e) => {
-                  const vidDuration = e.currentTarget.duration;
-                  if (Number.isFinite(vidDuration) && vidDuration > 0) {
-                    setDuration(vidDuration);
-                  }
-                }}
-                onTimeUpdate={(e) => {
-                  const t = e.currentTarget.currentTime;
-                  setCurrentTime(t);
-                  if (
-                    compVideoRef.current &&
-                    Math.abs(compVideoRef.current.currentTime - t) > 0.08
-                  ) {
-                    compVideoRef.current.currentTime = t;
-                  }
-                }}
-                onEnded={() => setIsPlaying(false)}
-                style={{
-                  clipPath: `inset(0 ${100 - splitPercent}% 0 0)`,
-                }}
-                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
-              />
-
-              <div className="pointer-events-none absolute top-3 left-3 rounded-md bg-black/75 px-2.5 py-1 text-[11px] font-medium text-zinc-100 ring-1 ring-white/15">
-                压缩前（原片 · {formatBytes(result.inputSizeBytes)}）
-              </div>
-              <div className="pointer-events-none absolute top-3 right-3 rounded-md bg-emerald-950/85 px-2.5 py-1 text-[11px] font-medium text-emerald-200 ring-1 ring-emerald-400/30">
-                压缩后（{formatBytes(result.outputSizeBytes)}）
-              </div>
-
+            <div className="mx-auto w-full rounded-xl border border-zinc-800 bg-black p-0.5">
               <div
-                style={{ left: `${splitPercent}%` }}
-                className="pointer-events-none absolute inset-y-0 -translate-x-1/2"
+                ref={stageRef}
+                onPointerDown={(e) => {
+                  draggingRef.current = true;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  applySplitFromClientX(e.clientX);
+                }}
+                onPointerMove={(e) => {
+                  if (draggingRef.current) {
+                    scheduleSplitFromClientX(e.clientX);
+                  }
+                }}
+                onPointerUp={stopDraggingSplit}
+                onPointerCancel={stopDraggingSplit}
+                className="relative isolate mx-auto aspect-video max-h-[60vh] w-full cursor-ew-resize select-none overflow-hidden bg-black"
               >
-                <div className="h-full w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.8)]" />
-                <div className="absolute top-1/2 left-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-zinc-900/90 text-white shadow-lg">
-                  <ChevronLeft className="h-3.5 w-3.5 -mr-0.5" />
-                  <ChevronRight className="h-3.5 w-3.5 -ml-0.5" />
+                <div
+                  style={{ transform: "translate3d(0, 0, 0)" }}
+                  className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-black"
+                >
+                  <video
+                    ref={compVideoRef}
+                    src={compSrc}
+                    muted={compMuted}
+                    playsInline
+                    preload="auto"
+                    disablePictureInPicture
+                    disableRemotePlayback
+                    onLoadedMetadata={(e) => {
+                      const vidDuration = e.currentTarget.duration;
+                      if (
+                        duration === 0 &&
+                        Number.isFinite(vidDuration) &&
+                        vidDuration > 0
+                      ) {
+                        setDuration(vidDuration);
+                      }
+                    }}
+                    onSeeked={() => handleVideoSeeked("comp")}
+                    onEnded={() => handleVideoEnded("comp")}
+                    onError={(e) => handleVideoError("comp", e)}
+                    className="pointer-events-none block h-full w-full object-contain"
+                  />
+                </div>
+
+                <div
+                  style={{
+                    width: hasMeasuredStage
+                      ? `${clipWidthPx}px`
+                      : `${splitPercent}%`,
+                    transform: "translate3d(0, 0, 0)",
+                  }}
+                  className="pointer-events-none absolute inset-y-0 left-0 z-10 overflow-hidden bg-black"
+                >
+                  <div
+                    style={{
+                      width: hasMeasuredStage ? `${stageSize.width}px` : "100%",
+                      height: hasMeasuredStage
+                        ? `${stageSize.height}px`
+                        : "100%",
+                    }}
+                    className={`relative ${hasMeasuredStage ? "opacity-100" : "opacity-0"}`}
+                  >
+                    <video
+                      ref={origVideoRef}
+                      src={origSrc}
+                      muted={origMuted}
+                      playsInline
+                      preload="auto"
+                      disablePictureInPicture
+                      disableRemotePlayback
+                      onLoadedMetadata={(e) => {
+                        const vidDuration = e.currentTarget.duration;
+                        if (Number.isFinite(vidDuration) && vidDuration > 0) {
+                          setDuration(vidDuration);
+                        }
+                      }}
+                      onTimeUpdate={handleOrigTimeUpdate}
+                      onSeeked={() => handleVideoSeeked("orig")}
+                      onEnded={() => handleVideoEnded("orig")}
+                      onError={(e) => handleVideoError("orig", e)}
+                      className="pointer-events-none block h-full w-full object-contain"
+                    />
+                  </div>
+                </div>
+
+                <div className="pointer-events-none absolute top-3 left-3 z-20 rounded-md bg-black/75 px-2.5 py-1 text-[11px] font-medium text-zinc-100 ring-1 ring-white/15">
+                  压缩前（原片 · {formatBytes(result.inputSizeBytes)}）
+                </div>
+                <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-md bg-emerald-950/85 px-2.5 py-1 text-[11px] font-medium text-emerald-200 ring-1 ring-emerald-400/30">
+                  压缩后（{formatBytes(result.outputSizeBytes)}）
+                </div>
+
+                <div
+                  style={{
+                    left: hasMeasuredStage
+                      ? `${clipWidthPx}px`
+                      : `${splitPercent}%`,
+                  }}
+                  className="pointer-events-none absolute inset-y-0 z-20 -translate-x-1/2"
+                >
+                  <div className="h-full w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.8)]" />
+                  <div className="absolute top-1/2 left-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-zinc-900/90 text-white shadow-lg">
+                    <ChevronLeft className="h-3.5 w-3.5 -mr-0.5" />
+                    <ChevronRight className="h-3.5 w-3.5 -ml-0.5" />
+                  </div>
                 </div>
               </div>
             </div>
@@ -429,24 +786,19 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                   src={origSrc}
                   muted={origMuted}
                   playsInline
-                  preload="metadata"
+                  preload="auto"
+                  disablePictureInPicture
+                  disableRemotePlayback
                   onLoadedMetadata={(e) => {
                     const vidDuration = e.currentTarget.duration;
                     if (Number.isFinite(vidDuration) && vidDuration > 0) {
                       setDuration(vidDuration);
                     }
                   }}
-                  onTimeUpdate={(e) => {
-                    const t = e.currentTarget.currentTime;
-                    setCurrentTime(t);
-                    if (
-                      compVideoRef.current &&
-                      Math.abs(compVideoRef.current.currentTime - t) > 0.08
-                    ) {
-                      compVideoRef.current.currentTime = t;
-                    }
-                  }}
-                  onEnded={() => setIsPlaying(false)}
+                  onTimeUpdate={handleOrigTimeUpdate}
+                  onSeeked={() => handleVideoSeeked("orig")}
+                  onEnded={() => handleVideoEnded("orig")}
+                  onError={(e) => handleVideoError("orig", e)}
                   className="aspect-video w-full object-contain"
                 />
               </div>
@@ -460,8 +812,22 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                   src={compSrc}
                   muted={compMuted}
                   playsInline
-                  preload="metadata"
-                  onEnded={() => setIsPlaying(false)}
+                  preload="auto"
+                  disablePictureInPicture
+                  disableRemotePlayback
+                  onLoadedMetadata={(e) => {
+                    const vidDuration = e.currentTarget.duration;
+                    if (
+                      duration === 0 &&
+                      Number.isFinite(vidDuration) &&
+                      vidDuration > 0
+                    ) {
+                      setDuration(vidDuration);
+                    }
+                  }}
+                  onSeeked={() => handleVideoSeeked("comp")}
+                  onEnded={() => handleVideoEnded("comp")}
+                  onError={(e) => handleVideoError("comp", e)}
                   className="aspect-video w-full object-contain"
                 />
               </div>
@@ -474,7 +840,7 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
             <button
               type="button"
               onClick={() => void togglePlay()}
-              disabled={!origSrc || !compSrc}
+              disabled={Boolean(loadError) || !origSrc || !compSrc}
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 dark:bg-emerald-500 dark:text-zinc-950 dark:hover:bg-emerald-400"
             >
               {isPlaying ? (
@@ -493,15 +859,17 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                disabled={Boolean(loadError) || !origSrc || !compSrc}
                 onClick={() => nudgeStep(-0.1)}
-                className="rounded-lg border border-zinc-300 bg-white px-2 py-1 font-mono text-[11px] text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-zinc-500"
+                className="rounded-lg border border-zinc-300 bg-white px-2 py-1 font-mono text-[11px] text-zinc-700 hover:border-zinc-400 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-zinc-500"
               >
                 -0.1 秒
               </button>
               <button
                 type="button"
+                disabled={Boolean(loadError) || !origSrc || !compSrc}
                 onClick={() => nudgeStep(0.1)}
-                className="rounded-lg border border-zinc-300 bg-white px-2 py-1 font-mono text-[11px] text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-zinc-500"
+                className="rounded-lg border border-zinc-300 bg-white px-2 py-1 font-mono text-[11px] text-zinc-700 hover:border-zinc-400 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-zinc-500"
               >
                 +0.1 秒
               </button>
@@ -517,9 +885,10 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                 max={duration || 1}
                 step={0.05}
                 value={currentTime}
+                disabled={Boolean(loadError) || !origSrc || !compSrc}
                 aria-label="播放进度"
                 onChange={(e) => seekBoth(Number(e.target.value))}
-                className="h-1.5 flex-1 cursor-pointer accent-emerald-600 dark:accent-emerald-500"
+                className="h-1.5 flex-1 cursor-pointer accent-emerald-600 disabled:opacity-50 dark:accent-emerald-500"
               />
               <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                 {formatDuration(duration)}

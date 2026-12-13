@@ -39,6 +39,19 @@ export interface VideoMetadata {
   audioStreamCount: number;
   audioChannels: number | null;
   bitrateKbps: number | null;
+  pixelFormat?: string | null;
+  bitDepth?: number | null;
+  colorSpace?: string | null;
+  colorPrimaries?: string | null;
+  colorTransfer?: string | null;
+  colorRange?: string | null;
+  hdrFormat?: string | null;
+  subtitleStreamCount?: number;
+  textSubtitleStreamIndices?: number[];
+  bitmapSubtitleStreamCount?: number;
+  chapterCount?: number;
+  attachmentStreamCount?: number;
+  dataStreamCount?: number;
 }
 
 export type EncoderKind =
@@ -57,12 +70,15 @@ export interface HardwareCapability {
   disabledEncoders: EncoderKind[];
   usingSoftwareFallback: boolean;
   probeSummary: string;
+  supportsHdrTonemap?: boolean;
 }
 
 export type CompressionPresetId =
   "social" | "balanced" | "archive" | "target_size";
 
 export type VideoCodecChoice = "h264" | "hevc";
+
+export type HdrMode = "auto" | "preserve_hdr" | "tonemap_sdr";
 
 export interface CompressionOptions {
   preset: CompressionPresetId;
@@ -74,6 +90,8 @@ export interface CompressionOptions {
   stripAudio: boolean;
   keepAllAudioTracks: boolean;
   downmixStereo: boolean;
+  hdrMode: HdrMode;
+  preserveSubtitlesAndChapters: boolean;
 }
 
 export interface CompressionProgressEvent {
@@ -93,6 +111,7 @@ export interface CompressionFallbackEvent {
   failedEncoder: EncoderKind;
   fallbackEncoder: EncoderKind;
   reason: string;
+  sessionDemoted?: boolean;
 }
 
 export interface TaskLifecycleEvent {
@@ -110,6 +129,10 @@ export interface EncodingPlanPreview {
   estimatedSizeMb: number | null;
   summary: string;
   audioNote: string | null;
+  colorNote?: string | null;
+  extraTracksNote?: string | null;
+  budgetWarning?: string | null;
+  blockingError?: string | null;
 }
 
 export interface CompressionResult {

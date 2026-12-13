@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   FolderOpen,
   Info,
   Play,
@@ -21,6 +22,7 @@ import {
   PRESET_DESCRIPTIONS,
   type CompressionPresetId,
   type EncodingPlanPreview,
+  type HdrMode,
   type VideoCodecChoice,
 } from "../types/video";
 
@@ -42,6 +44,12 @@ const RESOLUTION_CAPS: Array<{ label: string; value: number | null }> = [
   { label: "1080P", value: 1920 },
   { label: "720P", value: 1280 },
   { label: "480P", value: 854 },
+];
+
+const HDR_MODE_OPTIONS: Array<{ id: HdrMode; label: string }> = [
+  { id: "auto", label: "智能处理" },
+  { id: "preserve_hdr", label: "保留 HDR" },
+  { id: "tonemap_sdr", label: "映射 SDR" },
 ];
 
 export function PresetSidebar({
@@ -254,6 +262,30 @@ export function PresetSidebar({
               <span>{planPreview.audioNote}</span>
             </p>
           )}
+          {planPreview.colorNote && !planPreview.blockingError && (
+            <p className="mt-1.5 flex items-start gap-1.5 text-sky-700 dark:text-sky-300/95">
+              <Info className="mt-0.5 h-3 w-3 shrink-0" />
+              <span>{planPreview.colorNote}</span>
+            </p>
+          )}
+          {planPreview.extraTracksNote && (
+            <p className="mt-1.5 flex items-start gap-1.5 text-zinc-600 dark:text-zinc-300">
+              <Info className="mt-0.5 h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>{planPreview.extraTracksNote}</span>
+            </p>
+          )}
+          {planPreview.budgetWarning && (
+            <p className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 p-2 text-rose-700 dark:text-rose-300">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{planPreview.budgetWarning}</span>
+            </p>
+          )}
+          {planPreview.blockingError && (
+            <p className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-rose-500/45 bg-rose-500/15 p-2 font-medium text-rose-700 dark:text-rose-200">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{planPreview.blockingError}</span>
+            </p>
+          )}
         </div>
       )}
 
@@ -313,7 +345,42 @@ export function PresetSidebar({
           </div>
         </div>
 
+        <div>
+          <span className="mb-1.5 block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+            HDR / 10-bit 色彩处理
+          </span>
+          <div className="grid grid-cols-3 gap-1.5">
+            {HDR_MODE_OPTIONS.map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => setGlobalOptions({ hdrMode: mode.id })}
+                className={`rounded-lg border px-2 py-1.5 text-[11px] transition ${
+                  globalOptions.hdrMode === mode.id
+                    ? "border-emerald-500/60 bg-emerald-500/15 font-medium text-emerald-800 dark:text-emerald-200"
+                    : "border-zinc-200 bg-zinc-50 text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200"
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="space-y-2 pt-1">
+          <label className="flex cursor-pointer items-center justify-between gap-2 text-zinc-700 dark:text-zinc-300">
+            <span>保留文本字幕与章节标记（MP4 兼容）</span>
+            <input
+              type="checkbox"
+              checked={globalOptions.preserveSubtitlesAndChapters}
+              onChange={(event) =>
+                setGlobalOptions({
+                  preserveSubtitlesAndChapters: event.target.checked,
+                })
+              }
+              className="h-4 w-4 rounded border-zinc-300 bg-white accent-emerald-600 dark:border-zinc-700 dark:bg-zinc-950 dark:accent-emerald-500"
+            />
+          </label>
           <label className="flex cursor-pointer items-center justify-between gap-2 text-zinc-700 dark:text-zinc-300">
             <span>优先硬件加速（失败自动软编回退）</span>
             <input

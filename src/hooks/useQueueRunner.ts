@@ -462,24 +462,30 @@ export function useQueueRunner() {
       }
 
       const inputPaths = restored.map((t) => t.inputPath);
-      const outputPaths = restored
-        .map((t) => t.outputPath)
-        .filter((p): p is string => Boolean(p));
+      const outputCheckTasks = restored.filter((t) => t.status === "completed");
+      const outputPaths = outputCheckTasks.map(
+        (t) => t.outputPath ?? t.result?.outputPath ?? "",
+      );
 
       try {
         const inputExists = await checkFilesExist(inputPaths);
-        if (outputPaths.length > 0) {
-          await checkFilesExist(outputPaths);
-        }
+        const outputExists =
+          outputPaths.length > 0 ? await checkFilesExist(outputPaths) : [];
         if (cancelled) {
           return;
         }
 
+        const inputExistsById = new Map<string, boolean>();
+        restored.forEach((task, idx) => {
+          inputExistsById.set(task.id, inputExists[idx] ?? false);
+        });
+
         const missingIds: string[] = [];
+        const missingOutputs: Array<{ taskId: string; error: string }> = [];
         const needReprobe: CompressionTask[] = [];
 
-        restored.forEach((task, idx) => {
-          const exists = inputExists[idx] ?? false;
+        restored.forEach((task) => {
+          const exists = inputExistsById.get(task.id) ?? false;
           if (!exists && task.status !== "completed") {
             missingIds.push(task.id);
           } else if (
@@ -491,8 +497,25 @@ export function useQueueRunner() {
           }
         });
 
+        outputCheckTasks.forEach((task, idx) => {
+          const outPath = outputPaths[idx];
+          const exists = Boolean(outPath) && (outputExists[idx] ?? false);
+          if (!exists) {
+            const inExists = inputExistsById.get(task.id) ?? false;
+            missingOutputs.push({
+              taskId: task.id,
+              error: inExists
+                ? "压缩成品文件已丢失或被移动（点击「重试」可重新压缩）"
+                : "源视频与压缩成品文件均已不存在或被移动（请确认路径或重新添加）",
+            });
+          }
+        });
+
         if (missingIds.length > 0) {
           useTaskStore.getState().markMissingFilesFailed(missingIds);
+        }
+        if (missingOutputs.length > 0) {
+          useTaskStore.getState().markMissingOutputsFailed(missingOutputs);
         }
 
         if (needReprobe.length > 0) {
@@ -538,13 +561,13 @@ export function useQueueRunner() {
       const fallbackUnlisten = await listen<CompressionFallbackEvent>(
         "compression:fallback",
         (event) => {
-          const { taskId, failedEncoder, fallbackEncoder } = event.payload;
-          useTaskStore
-            .getState()
-            .setTaskFallbackNotice(
-              taskId,
-              `${formatEncoderLabel(failedEncoder)} 不兼容或执行异常，已无感切换至 ${formatEncoderLabel(fallbackEncoder)}（本会话后续任务将直接使用回退方案）`,
-            );
+          const { taskId, failedEncoder, fallbackEncoder, sessionDemoted } =
+            event.payload;
+          const message =
+            sessionDemoted === false
+              ? `${formatEncoderLabel(failedEncoder)} 不兼容当前视频参数，仅本任务已切换至 ${formatEncoderLabel(fallbackEncoder)}（后续任务仍优先硬件加速）`
+              : `${formatEncoderLabel(failedEncoder)} 不可用或驱动异常，已无感切换至 ${formatEncoderLabel(fallbackEncoder)}（本会话后续任务将直接使用回退方案）`;
+          useTaskStore.getState().setTaskFallbackNotice(taskId, message);
         },
       );
       if (disposed) {

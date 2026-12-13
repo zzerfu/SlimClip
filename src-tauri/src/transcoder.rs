@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{oneshot, watch};
 
 use crate::error::AppError;
@@ -150,6 +150,73 @@ impl ProgressAccumulator {
     }
 }
 
+/// Classification of a failed hardware-encoding attempt so single-file or I/O errors
+/// never permanently poison session hardware acceleration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HardwareFailureDisposition {
+    AbortNoFallback,
+    FallbackTaskOnly,
+    DemoteSessionAndFallback,
+}
+
+/// Classifies FFmpeg failure output into I/O/input abort, driver-level demotion, or per-task fallback.
+pub fn classify_hardware_failure(stderr: &str) -> HardwareFailureDisposition {
+    let lower = stderr.to_ascii_lowercase();
+
+    // Check driver/device unavailability first because errors such as
+    // "Cannot load libcuda.so.1: No such file or directory" mention missing libraries.
+    const DEMOTE_PATTERNS: &[&str] = &[
+        "cannot load libcuda",
+        "cannot load nvcuda",
+        "minimum required nvidia driver",
+        "nvenc api version",
+        "driver does not support",
+        "no capable devices found",
+        "incompatible client key",
+        "unsupported device",
+        "cannot init cuda",
+        "error initializing an mfx session",
+        "mfx_err_unsupported",
+        "failed to create a vaapi device",
+        "cannot open the qsv",
+        "no qsv device",
+        "amf failed to initialise",
+        "dll amfrt",
+        "amf_not_supported",
+        "failed to create amf",
+    ];
+    if DEMOTE_PATTERNS.iter().any(|pat| lower.contains(pat)) {
+        return HardwareFailureDisposition::DemoteSessionAndFallback;
+    }
+
+    const ABORT_PATTERNS: &[&str] = &[
+        "no space left on device",
+        "disk full",
+        "not enough space",
+        "permission denied",
+        "access is denied",
+        "read-only file system",
+        "no such file or directory",
+        "cannot find the file",
+        "cannot find the path",
+        "is a directory",
+        "filename too long",
+        "invalid data found when processing input",
+        "moov atom not found",
+        "ebml header parsing failed",
+        "i/o error",
+        "input/output error",
+        "error splitting the argument list",
+        "no such filter",
+        "unable to choose an output format",
+    ];
+    if ABORT_PATTERNS.iter().any(|pat| lower.contains(pat)) {
+        return HardwareFailureDisposition::AbortNoFallback;
+    }
+
+    HardwareFailureDisposition::FallbackTaskOnly
+}
+
 fn emit_lifecycle(app: &AppHandle, task_id: &str, status: &str, message: Option<String>) {
     let _ = app.emit(
         "compression:status",
@@ -237,8 +304,23 @@ impl TranscodeManager {
             ),
         );
 
+        let primary_plan = preset::build_encoding_plan(
+            metadata,
+            options,
+            primary_encoder,
+            capability.supports_hdr_tonemap,
+        );
+        if let Some(ref blocking_msg) = primary_plan.blocking_error {
+            logger::error(
+                "transcoder",
+                format!("任务 {task_id} 已阻止执行: {blocking_msg}"),
+            );
+            return Err(AppError::TranscodeFailed {
+                message: blocking_msg.clone(),
+            });
+        }
+
         self.temp_registry.register(&temp_path);
-        let primary_plan = preset::build_encoding_plan(metadata, options, primary_encoder);
         let primary_attempt = self
             .execute_single_pass(
                 app,
@@ -260,12 +342,35 @@ impl TranscodeManager {
             Err(primary_err) if hardware::is_hardware_encoder(primary_encoder) => {
                 self.cleanup_and_unregister_async(&temp_path).await;
                 let reason = primary_err.to_string();
+                let disposition = classify_hardware_failure(&reason);
 
-                // Persist runtime demotion into session HardwareProbeCache so subsequent tasks skip it.
-                let updated_cap = cache.mark_encoder_failed(primary_encoder, &reason).await;
-                if let Some(ref cap) = updated_cap {
-                    let _ = app.emit("hardware:updated", cap);
+                if disposition == HardwareFailureDisposition::AbortNoFallback {
+                    logger::error(
+                        "transcoder",
+                        format!(
+                            "任务 {task_id} 遇到非编码器错误（I/O、源文件或参数异常），终止任务且不禁用硬件加速: {reason}"
+                        ),
+                    );
+                    return Err(primary_err);
                 }
+
+                let should_demote = match disposition {
+                    HardwareFailureDisposition::DemoteSessionAndFallback => true,
+                    HardwareFailureDisposition::FallbackTaskOnly => {
+                        !hardware::probe_encoder_live(primary_encoder).await
+                    }
+                    HardwareFailureDisposition::AbortNoFallback => false,
+                };
+
+                let updated_cap = if should_demote {
+                    let cap_opt = cache.mark_encoder_failed(primary_encoder, &reason).await;
+                    if let Some(ref cap) = cap_opt {
+                        let _ = app.emit("hardware:updated", cap);
+                    }
+                    cap_opt
+                } else {
+                    None
+                };
 
                 let effective_cap = updated_cap.as_ref().unwrap_or(&capability);
                 let Some(fallback_encoder) = hardware::select_fallback_encoder(
@@ -290,8 +395,9 @@ impl TranscodeManager {
                 logger::warn(
                     "transcoder",
                     format!(
-                        "任务 {task_id} 编码器 {} 失败 ({reason})，正在回退至 {}",
+                        "任务 {task_id} 编码器 {} 失败（会话级降级={}，原因: {reason}），仅当前任务回退至 {}",
                         hardware::encoder_ffmpeg_name(primary_encoder),
+                        should_demote,
                         hardware::encoder_ffmpeg_name(fallback_encoder)
                     ),
                 );
@@ -303,12 +409,27 @@ impl TranscodeManager {
                         failed_encoder: primary_encoder,
                         fallback_encoder,
                         reason,
+                        session_demoted: should_demote,
                     },
                 );
 
+                let fallback_plan = preset::build_encoding_plan(
+                    metadata,
+                    options,
+                    fallback_encoder,
+                    effective_cap.supports_hdr_tonemap,
+                );
+                if let Some(ref blocking_msg) = fallback_plan.blocking_error {
+                    logger::error(
+                        "transcoder",
+                        format!("任务 {task_id} 回退计划已阻止执行: {blocking_msg}"),
+                    );
+                    return Err(AppError::TranscodeFailed {
+                        message: blocking_msg.clone(),
+                    });
+                }
+
                 self.temp_registry.register(&temp_path);
-                let fallback_plan =
-                    preset::build_encoding_plan(metadata, options, fallback_encoder);
                 self.execute_single_pass(
                     app,
                     task_id,
@@ -449,12 +570,13 @@ impl TranscodeManager {
         let stderr = child.stderr.take();
 
         let stderr_handle = tokio::spawn(async move {
-            let mut buf = Vec::with_capacity(4096);
-            if let Some(err_pipe) = stderr {
-                let mut limited = err_pipe.take(16 * 1024);
-                let _ = limited.read_to_end(&mut buf).await;
+            match stderr {
+                Some(err_pipe) => sidecar::drain_pipe_bounded(err_pipe, 8 * 1024, 56 * 1024)
+                    .await
+                    .trim()
+                    .to_string(),
+                None => String::new(),
             }
-            String::from_utf8_lossy(&buf).trim().to_string()
         });
 
         let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
@@ -829,5 +951,61 @@ mod tests {
         assert!(!manager.take_pre_cancelled("task-pre-1"));
 
         let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn classifies_hardware_failures_accurately() {
+        assert_eq!(
+            classify_hardware_failure("av_interleaved_write_frame(): No space left on device"),
+            HardwareFailureDisposition::AbortNoFallback
+        );
+        assert_eq!(
+            classify_hardware_failure("/out/video.mp4: Permission denied"),
+            HardwareFailureDisposition::AbortNoFallback
+        );
+        assert_eq!(
+            classify_hardware_failure(
+                "moov atom not found / Invalid data found when processing input"
+            ),
+            HardwareFailureDisposition::AbortNoFallback
+        );
+        assert_eq!(
+            classify_hardware_failure("[h264_nvenc] Cannot load libcuda.so.1"),
+            HardwareFailureDisposition::DemoteSessionAndFallback
+        );
+        assert_eq!(
+            classify_hardware_failure("[h264_qsv] Error initializing an MFX session: -3"),
+            HardwareFailureDisposition::DemoteSessionAndFallback
+        );
+        assert_eq!(
+            classify_hardware_failure("[h264_amf] DLL amfrt64.dll failed to open"),
+            HardwareFailureDisposition::DemoteSessionAndFallback
+        );
+        assert_eq!(
+            classify_hardware_failure("[h264_videotoolbox] Error: frame size exceeds level limit"),
+            HardwareFailureDisposition::FallbackTaskOnly
+        );
+        assert_eq!(
+            classify_hardware_failure(
+                "Could not write header for output file #0 (incorrect codec parameters ?): Invalid argument"
+            ),
+            HardwareFailureDisposition::FallbackTaskOnly
+        );
+        assert_eq!(
+            classify_hardware_failure(
+                "Could not write header for output file #0: No space left on device"
+            ),
+            HardwareFailureDisposition::AbortNoFallback
+        );
+        assert_eq!(
+            classify_hardware_failure(
+                "[h264_nvenc] Cannot load libcuda.so.1: No such file or directory"
+            ),
+            HardwareFailureDisposition::DemoteSessionAndFallback
+        );
+        assert_eq!(
+            classify_hardware_failure("[h264_qsv] Unrecognized option 'global_quality'"),
+            HardwareFailureDisposition::FallbackTaskOnly
+        );
     }
 }

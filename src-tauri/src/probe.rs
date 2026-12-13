@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use regex::Regex;
-use tokio::io::AsyncReadExt;
 use tokio::sync::oneshot;
 
 use crate::error::AppError;
@@ -135,9 +134,18 @@ fn video_codec_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"Video:\s*([a-zA-Z0-9_.-]+)").expect("valid video codec regex"))
 }
 
+const PROBE_TIMEOUT_SECS: u64 = 60;
+
 fn audio_codec_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"Audio:\s*([a-zA-Z0-9_.-]+)").expect("valid audio codec regex"))
+}
+
+fn subtitle_codec_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"Subtitle:\s*([a-zA-Z0-9_.-]+)").expect("valid subtitle codec regex")
+    })
 }
 
 fn audio_channels_regex() -> &'static Regex {
@@ -301,6 +309,226 @@ fn parse_audio_info(stderr: &str) -> (Option<String>, u32, Option<u32>) {
     (primary_codec, count, primary_channels)
 }
 
+fn split_top_level_commas(input: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+
+    for (idx, ch) in input.char_indices() {
+        match ch {
+            '(' | '[' => depth = depth.saturating_add(1),
+            ')' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(input[start..idx].trim());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if start <= input.len() {
+        parts.push(input[start..].trim());
+    }
+    parts
+}
+
+fn infer_bit_depth(pix_fmt: &str) -> u8 {
+    let lower = pix_fmt.to_ascii_lowercase();
+    if lower.contains("16le") || lower.contains("16be") || lower.contains("rgba64") {
+        16
+    } else if lower.contains("12le")
+        || lower.contains("12be")
+        || lower.contains("p012")
+        || lower.contains("p212")
+        || lower.contains("p412")
+    {
+        12
+    } else if lower.contains("10le")
+        || lower.contains("10be")
+        || lower.contains("p010")
+        || lower.contains("p210")
+        || lower.contains("p410")
+    {
+        10
+    } else {
+        8
+    }
+}
+
+#[derive(Debug, Default)]
+struct VideoColorInfo {
+    pixel_format: Option<String>,
+    bit_depth: Option<u8>,
+    color_space: Option<String>,
+    color_primaries: Option<String>,
+    color_transfer: Option<String>,
+    color_range: Option<String>,
+    hdr_format: Option<String>,
+}
+
+fn clean_color_tag(tag: &str) -> Option<String> {
+    let trimmed = tag.trim().to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed == "unknown" || trimmed == "reserved" {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+fn parse_video_color_info(video_line: &str, video_block: &str) -> VideoColorInfo {
+    let mut info = VideoColorInfo::default();
+    let Some((_, after_video)) = video_line.split_once("Video:") else {
+        return info;
+    };
+
+    let segments = split_top_level_commas(after_video);
+    if let Some(&candidate) = segments.get(1) {
+        let trimmed = candidate.trim();
+        let pix_raw = trimmed
+            .split_once('(')
+            .map(|(head, _)| head)
+            .unwrap_or(trimmed)
+            .trim();
+
+        let looks_like_pix_fmt = !pix_raw.is_empty()
+            && !pix_raw.contains(' ')
+            && !pix_raw.chars().next().is_some_and(|c| c.is_ascii_digit());
+
+        if looks_like_pix_fmt {
+            info.pixel_format = Some(pix_raw.to_string());
+            info.bit_depth = Some(infer_bit_depth(pix_raw));
+
+            if let Some((_, paren_rest)) = trimmed.split_once('(') {
+                if let Some((inside_parens, _)) = paren_rest.split_once(')') {
+                    for token in inside_parens.split(',').map(str::trim) {
+                        if token.contains('/') {
+                            let mut parts = token.split('/');
+                            if let Some(cs) = parts.next().and_then(clean_color_tag) {
+                                info.color_space = Some(cs);
+                            }
+                            if let Some(cp) = parts.next().and_then(clean_color_tag) {
+                                info.color_primaries = Some(cp);
+                            }
+                            if let Some(ct) = parts.next().and_then(clean_color_tag) {
+                                info.color_transfer = Some(ct);
+                            }
+                        } else {
+                            let tag = token.to_ascii_lowercase();
+                            if matches!(tag.as_str(), "tv" | "pc") {
+                                if info.color_range.is_none() {
+                                    info.color_range = Some(tag);
+                                }
+                            } else if matches!(
+                                tag.as_str(),
+                                "bt709" | "bt2020nc" | "bt2020c" | "smpte170m" | "bt470bg" | "fcc"
+                            ) {
+                                if info.color_space.is_none() {
+                                    info.color_space = Some(tag.clone());
+                                }
+                                if tag == "bt709" && info.color_primaries.is_none() {
+                                    info.color_primaries = Some(String::from("bt709"));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let lower_block = video_block.to_ascii_lowercase();
+    let has_dovi =
+        lower_block.contains("dovi configuration record") || lower_block.contains("dolby vision");
+
+    info.hdr_format = match info.color_transfer.as_deref() {
+        Some("smpte2084") => Some(if has_dovi {
+            String::from("Dolby Vision / PQ")
+        } else {
+            String::from("HDR10 (PQ)")
+        }),
+        Some("arib-std-b67") => Some(String::from("HLG")),
+        _ if info.color_primaries.as_deref() == Some("bt2020")
+            && info.bit_depth.is_some_and(|b| b >= 10) =>
+        {
+            Some(String::from("HDR (BT.2020)"))
+        }
+        _ => None,
+    };
+
+    info
+}
+
+fn is_text_subtitle_codec(codec: &str) -> bool {
+    matches!(
+        codec.to_ascii_lowercase().as_str(),
+        "subrip"
+            | "srt"
+            | "ass"
+            | "ssa"
+            | "webvtt"
+            | "mov_text"
+            | "text"
+            | "tx3g"
+            | "ttml"
+            | "eia_608"
+            | "jacosub"
+            | "microdvd"
+            | "mpl2"
+            | "pjs"
+            | "realtext"
+            | "sami"
+            | "stl"
+            | "subviewer"
+            | "subviewer1"
+            | "vplayer"
+    )
+}
+
+#[derive(Debug, Default)]
+struct ExtraStreamsInfo {
+    subtitle_stream_count: u32,
+    text_subtitle_stream_indices: Vec<u32>,
+    bitmap_subtitle_stream_count: u32,
+    chapter_count: u32,
+    attachment_stream_count: u32,
+    data_stream_count: u32,
+}
+
+fn parse_extra_streams_info(stderr: &str) -> ExtraStreamsInfo {
+    let mut extra = ExtraStreamsInfo::default();
+    let mut sub_idx = 0u32;
+
+    for line in stderr.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("Chapter #") {
+            extra.chapter_count = extra.chapter_count.saturating_add(1);
+            continue;
+        }
+        if !line.contains("Stream #") {
+            continue;
+        }
+        if line.contains("Subtitle:") {
+            extra.subtitle_stream_count = extra.subtitle_stream_count.saturating_add(1);
+            let is_text = subtitle_codec_regex()
+                .captures(line)
+                .and_then(|caps| caps.get(1))
+                .is_some_and(|m| is_text_subtitle_codec(m.as_str()));
+            if is_text {
+                extra.text_subtitle_stream_indices.push(sub_idx);
+            } else {
+                extra.bitmap_subtitle_stream_count =
+                    extra.bitmap_subtitle_stream_count.saturating_add(1);
+            }
+            sub_idx = sub_idx.saturating_add(1);
+        } else if line.contains("Attachment:") {
+            extra.attachment_stream_count = extra.attachment_stream_count.saturating_add(1);
+        } else if line.contains("Data:") {
+            extra.data_stream_count = extra.data_stream_count.saturating_add(1);
+        }
+    }
+
+    extra
+}
+
 fn has_quarter_turn_rotation(video_section: &str) -> bool {
     rotation_displaymatrix_regex().is_match(video_section)
         || rotation_tag_regex().is_match(video_section)
@@ -382,6 +610,8 @@ pub fn parse_ffmpeg_stderr(
         });
 
     let (audio_codec, audio_stream_count, audio_channels) = parse_audio_info(stderr);
+    let color_info = parse_video_color_info(video_line, &video_block);
+    let extra = parse_extra_streams_info(stderr);
     let file_name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -401,6 +631,19 @@ pub fn parse_ffmpeg_stderr(
         audio_stream_count,
         audio_channels,
         bitrate_kbps,
+        pixel_format: color_info.pixel_format,
+        bit_depth: color_info.bit_depth,
+        color_space: color_info.color_space,
+        color_primaries: color_info.color_primaries,
+        color_transfer: color_info.color_transfer,
+        color_range: color_info.color_range,
+        hdr_format: color_info.hdr_format,
+        subtitle_stream_count: extra.subtitle_stream_count,
+        text_subtitle_stream_indices: extra.text_subtitle_stream_indices,
+        bitmap_subtitle_stream_count: extra.bitmap_subtitle_stream_count,
+        chapter_count: extra.chapter_count,
+        attachment_stream_count: extra.attachment_stream_count,
+        data_stream_count: extra.data_stream_count,
     })
 }
 
@@ -438,12 +681,10 @@ pub async fn probe_video_file_cancellable(
 
     let stderr_pipe = child.stderr.take();
     let stderr_handle = tokio::spawn(async move {
-        let mut buf = Vec::with_capacity(8192);
-        if let Some(pipe) = stderr_pipe {
-            let mut limited = pipe.take(64 * 1024);
-            let _ = limited.read_to_end(&mut buf).await;
+        match stderr_pipe {
+            Some(pipe) => sidecar::drain_pipe_bounded(pipe, 512 * 1024, 64 * 1024).await,
+            None => String::new(),
         }
-        String::from_utf8_lossy(&buf).into_owned()
     });
 
     let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
@@ -462,8 +703,10 @@ pub async fn probe_video_file_cancellable(
     let wait_res = tokio::select! {
         biased;
         _ = &mut cancel_rx => Err(AppError::TaskCancelled),
-        _ = tokio::time::sleep(Duration::from_secs(15)) => Err(AppError::ProbeFailed {
-            message: String::from("解析视频信息超时（超过 15 秒）"),
+        _ = tokio::time::sleep(Duration::from_secs(PROBE_TIMEOUT_SECS)) => Err(AppError::ProbeFailed {
+            message: format!(
+                "解析视频信息超时（超过 {PROBE_TIMEOUT_SECS} 秒）；若文件位于网络盘或外置硬盘，建议复制到本地后重试"
+            ),
         }),
         status_res = child.wait() => status_res.map_err(|err| AppError::ProbeFailed {
             message: format!("等待 FFmpeg 解析进程退出失败: {err}"),
@@ -635,5 +878,75 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/tmp/portrait_tag.mp4':
             .expect("parse portrait rotate tag on primary video stream");
         assert_eq!(meta.width, 1080);
         assert_eq!(meta.height, 1920);
+    }
+
+    #[test]
+    fn parses_hdr10_hlg_dovi_and_10bit_sdr_color_metadata() {
+        let hdr10_stderr = r#"
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/tmp/hdr10.mov':
+  Duration: 00:00:20.00, start: 0.000000, bitrate: 35000 kb/s
+  Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv, bt2020nc/bt2020/smpte2084), 3840x2160, 34000 kb/s, 60 fps
+    Side data:
+      DOVI configuration record: version: 1.0, profile: 8, level: 6
+      Mastering display metadata: has_primaries:1 has_luminance:1
+"#;
+        let dovi = parse_ffmpeg_stderr(hdr10_stderr, Path::new("/tmp/hdr10.mov"), 87_500_000)
+            .expect("parse dovi pq");
+        assert_eq!(dovi.pixel_format.as_deref(), Some("yuv420p10le"));
+        assert_eq!(dovi.bit_depth, Some(10));
+        assert_eq!(dovi.color_space.as_deref(), Some("bt2020nc"));
+        assert_eq!(dovi.color_primaries.as_deref(), Some("bt2020"));
+        assert_eq!(dovi.color_transfer.as_deref(), Some("smpte2084"));
+        assert_eq!(dovi.color_range.as_deref(), Some("tv"));
+        assert_eq!(dovi.hdr_format.as_deref(), Some("Dolby Vision / PQ"));
+
+        let hlg_stderr = r#"
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/tmp/hlg.mov':
+  Duration: 00:00:10.00, start: 0.000000, bitrate: 25000 kb/s
+  Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), 3840x2160, 24000 kb/s, 30 fps
+"#;
+        let hlg = parse_ffmpeg_stderr(hlg_stderr, Path::new("/tmp/hlg.mov"), 31_250_000)
+            .expect("parse hlg");
+        assert_eq!(hlg.hdr_format.as_deref(), Some("HLG"));
+        assert_eq!(hlg.bit_depth, Some(10));
+
+        let sdr10_stderr = r#"
+Input #0, matroska,webm, from '/tmp/sdr10.mkv':
+  Duration: 00:00:10.00, start: 0.000000, bitrate: 8000 kb/s
+  Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv, bt709), 1920x1080, 24 fps
+"#;
+        let sdr10 = parse_ffmpeg_stderr(sdr10_stderr, Path::new("/tmp/sdr10.mkv"), 10_000_000)
+            .expect("parse 10bit sdr");
+        assert_eq!(sdr10.bit_depth, Some(10));
+        assert_eq!(sdr10.color_primaries.as_deref(), Some("bt709"));
+        assert_eq!(sdr10.hdr_format, None);
+    }
+
+    #[test]
+    fn parses_subtitles_chapters_attachments_and_data_streams() {
+        let mkv_stderr = r#"
+Input #0, matroska,webm, from '/tmp/course.mkv':
+  Duration: 00:10:00.00, start: 0.000000, bitrate: 4500 kb/s
+  Chapters:
+    Chapter #0:0: start 0.000000, end 200.000000
+    Chapter #0:1: start 200.000000, end 400.000000
+    Chapter #0:2: start 400.000000, end 600.000000
+  Stream #0:0: Video: h264, yuv420p(tv, bt709), 1920x1080, 30 fps
+  Stream #0:1(eng): Audio: aac, 48000 Hz, stereo, fltp, 128 kb/s
+  Stream #0:2(chi): Subtitle: subrip
+  Stream #0:3(eng): Subtitle: ass
+  Stream #0:4(jpn): Subtitle: hdmv_pgs_subtitle
+  Stream #0:5: Attachment: ttf
+  Stream #0:6: Attachment: otf
+  Stream #0:7: Data: bin_data
+"#;
+        let meta = parse_ffmpeg_stderr(mkv_stderr, Path::new("/tmp/course.mkv"), 337_500_000)
+            .expect("parse mkv extras");
+        assert_eq!(meta.subtitle_stream_count, 3);
+        assert_eq!(meta.text_subtitle_stream_indices, vec![0, 1]);
+        assert_eq!(meta.bitmap_subtitle_stream_count, 1);
+        assert_eq!(meta.chapter_count, 3);
+        assert_eq!(meta.attachment_stream_count, 2);
+        assert_eq!(meta.data_stream_count, 1);
     }
 }

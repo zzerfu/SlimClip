@@ -153,7 +153,20 @@ export function TaskQueueList({
                     <span className="uppercase">
                       {task.metadata.videoCodec}
                     </span>
+                    {(task.metadata.hdrFormat ||
+                      (task.metadata.bitDepth ?? 8) >= 10) && (
+                      <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300">
+                        {task.metadata.hdrFormat ??
+                          `${task.metadata.bitDepth}-bit`}
+                      </span>
+                    )}
                     <span>{formatAudioSummary(task.metadata)}</span>
+                    {(task.metadata.subtitleStreamCount ?? 0) > 0 && (
+                      <span>{task.metadata.subtitleStreamCount} 字幕</span>
+                    )}
+                    {(task.metadata.chapterCount ?? 0) > 0 && (
+                      <span>{task.metadata.chapterCount} 章节</span>
+                    )}
                     <span>{formatDuration(task.metadata.durationSeconds)}</span>
                     <span>{formatBitrate(task.metadata.bitrateKbps)}</span>
                     <span className="font-medium text-zinc-700 dark:text-zinc-300">
@@ -173,6 +186,42 @@ export function TaskQueueList({
                     <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300/85">
                       提示：源视频包含 {audioTracks}{" "}
                       条音轨，默认仅保留首条主音轨；如需保留多音轨请在右侧开启。
+                    </p>
+                  )}
+
+                {task.status === "queued" &&
+                  task.metadata &&
+                  ((task.metadata.bitmapSubtitleStreamCount ?? 0) > 0 ||
+                    (task.metadata.attachmentStreamCount ?? 0) > 0 ||
+                    (task.metadata.dataStreamCount ?? 0) > 0 ||
+                    (!task.options.preserveSubtitlesAndChapters &&
+                      ((task.metadata.subtitleStreamCount ?? 0) > 0 ||
+                        (task.metadata.chapterCount ?? 0) > 0))) && (
+                    <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300/85">
+                      提示：
+                      {[
+                        !task.options.preserveSubtitlesAndChapters &&
+                        (task.metadata.subtitleStreamCount ?? 0) > 0
+                          ? `未勾选保留选项，将忽略 ${task.metadata.subtitleStreamCount} 条字幕`
+                          : null,
+                        !task.options.preserveSubtitlesAndChapters &&
+                        (task.metadata.chapterCount ?? 0) > 0
+                          ? `将忽略 ${task.metadata.chapterCount} 个章节`
+                          : null,
+                        task.options.preserveSubtitlesAndChapters &&
+                        (task.metadata.bitmapSubtitleStreamCount ?? 0) > 0
+                          ? `${task.metadata.bitmapSubtitleStreamCount} 条图形字幕 (PGS/DVD) 无法封入 MP4 将自动跳过`
+                          : null,
+                        (task.metadata.attachmentStreamCount ?? 0) > 0
+                          ? `MP4 不支持内封 ${task.metadata.attachmentStreamCount} 个字体附件`
+                          : null,
+                        (task.metadata.dataStreamCount ?? 0) > 0
+                          ? `MP4 将忽略 ${task.metadata.dataStreamCount} 条附加数据轨`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join("；")}
+                      。
                     </p>
                   )}
               </div>

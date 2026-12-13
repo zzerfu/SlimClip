@@ -100,7 +100,13 @@ async fn preview_compression_plan(
 ) -> Result<EncodingPlanPreview, AppError> {
     let capability = cache.get_or_probe(false).await?;
     let encoder = hardware::select_encoder(&capability, options.codec, options.prefer_hardware)?;
-    Ok(preset::build_encoding_plan(&metadata, &options, encoder).to_preview())
+    Ok(preset::build_encoding_plan(
+        &metadata,
+        &options,
+        encoder,
+        capability.supports_hdr_tonemap,
+    )
+    .to_preview())
 }
 
 /// Executes a single video compression task with `-progress pipe:1` events and automatic fallback.

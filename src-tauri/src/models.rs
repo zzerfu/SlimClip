@@ -49,6 +49,32 @@ pub struct VideoMetadata {
     #[serde(default)]
     pub audio_channels: Option<u32>,
     pub bitrate_kbps: Option<u32>,
+    #[serde(default)]
+    pub pixel_format: Option<String>,
+    #[serde(default)]
+    pub bit_depth: Option<u8>,
+    #[serde(default)]
+    pub color_space: Option<String>,
+    #[serde(default)]
+    pub color_primaries: Option<String>,
+    #[serde(default)]
+    pub color_transfer: Option<String>,
+    #[serde(default)]
+    pub color_range: Option<String>,
+    #[serde(default)]
+    pub hdr_format: Option<String>,
+    #[serde(default)]
+    pub subtitle_stream_count: u32,
+    #[serde(default)]
+    pub text_subtitle_stream_indices: Vec<u32>,
+    #[serde(default)]
+    pub bitmap_subtitle_stream_count: u32,
+    #[serde(default)]
+    pub chapter_count: u32,
+    #[serde(default)]
+    pub attachment_stream_count: u32,
+    #[serde(default)]
+    pub data_stream_count: u32,
 }
 
 /// Cross-platform hardware/software video encoder identifiers.
@@ -75,6 +101,8 @@ pub struct HardwareCapability {
     pub disabled_encoders: Vec<EncoderKind>,
     pub using_software_fallback: bool,
     pub probe_summary: String,
+    #[serde(default = "default_true")]
+    pub supports_hdr_tonemap: bool,
 }
 
 /// Built-in compression presets exposed to the UI.
@@ -95,6 +123,16 @@ pub enum VideoCodecChoice {
     Hevc,
 }
 
+/// Policy for HDR / 10-bit video color handling during transcoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HdrMode {
+    #[default]
+    Auto,
+    PreserveHdr,
+    TonemapSdr,
+}
+
 /// Compression configuration passed when enqueueing or running a task.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +148,10 @@ pub struct CompressionOptions {
     pub keep_all_audio_tracks: bool,
     #[serde(default = "default_true")]
     pub downmix_stereo: bool,
+    #[serde(default)]
+    pub hdr_mode: HdrMode,
+    #[serde(default = "default_true")]
+    pub preserve_subtitles_and_chapters: bool,
 }
 
 /// Real-time progress payload emitted from `-progress pipe:1 -nostats`.
@@ -135,6 +177,8 @@ pub struct CompressionFallbackEvent {
     pub failed_encoder: EncoderKind,
     pub fallback_encoder: EncoderKind,
     pub reason: String,
+    #[serde(default)]
+    pub session_demoted: bool,
 }
 
 /// Lifecycle status change notification emitted by the backend task manager.
@@ -158,6 +202,14 @@ pub struct EncodingPlanPreview {
     pub estimated_size_mb: Option<f64>,
     pub summary: String,
     pub audio_note: Option<String>,
+    #[serde(default)]
+    pub color_note: Option<String>,
+    #[serde(default)]
+    pub extra_tracks_note: Option<String>,
+    #[serde(default)]
+    pub budget_warning: Option<String>,
+    #[serde(default)]
+    pub blocking_error: Option<String>,
 }
 
 /// Final summary returned when a compression task completes.

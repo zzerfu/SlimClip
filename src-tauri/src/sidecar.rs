@@ -1,4 +1,7 @@
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+
+use tokio::io::AsyncReadExt;
 
 use crate::error::AppError;
 use crate::models::{SidecarStatus, SidecarTargetEntry};
@@ -172,6 +175,75 @@ pub fn build_std_ffmpeg_command() -> Result<std::process::Command, AppError> {
 pub fn build_tokio_ffmpeg_command() -> Result<tokio::process::Command, AppError> {
     let std_cmd = build_std_ffmpeg_command()?;
     Ok(tokio::process::Command::from(std_cmd))
+}
+
+/// Drains an async pipe completely until EOF while retaining only the leading and trailing
+/// byte windows in memory so FFmpeg never hits EPIPE/SIGPIPE and final errors stay intact.
+pub async fn drain_pipe_bounded<R: tokio::io::AsyncRead + Unpin>(
+    mut reader: R,
+    max_head_bytes: usize,
+    max_tail_bytes: usize,
+) -> String {
+    let mut head = Vec::with_capacity(max_head_bytes.min(16 * 1024));
+    let mut tail = VecDeque::with_capacity(max_tail_bytes.min(16 * 1024));
+    let mut omitted_bytes: usize = 0;
+    let mut chunk = [0u8; 4096];
+
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut slice = &chunk[..n];
+                if head.len() < max_head_bytes {
+                    let room = max_head_bytes - head.len();
+                    let take = room.min(slice.len());
+                    head.extend_from_slice(&slice[..take]);
+                    slice = &slice[take..];
+                }
+                if !slice.is_empty() {
+                    if max_tail_bytes == 0 {
+                        omitted_bytes = omitted_bytes.saturating_add(slice.len());
+                    } else if slice.len() >= max_tail_bytes {
+                        let drop_from_slice = slice.len() - max_tail_bytes;
+                        omitted_bytes = omitted_bytes
+                            .saturating_add(tail.len())
+                            .saturating_add(drop_from_slice);
+                        tail.clear();
+                        tail.extend(&slice[drop_from_slice..]);
+                    } else {
+                        let needed = tail.len() + slice.len();
+                        if needed > max_tail_bytes {
+                            let overflow = needed - max_tail_bytes;
+                            omitted_bytes = omitted_bytes.saturating_add(overflow);
+                            tail.drain(..overflow);
+                        }
+                        tail.extend(slice.iter().copied());
+                    }
+                }
+            }
+            Err(_) => break,
+        }
+    }
+
+    if omitted_bytes == 0 {
+        head.extend(tail.iter().copied());
+        return String::from_utf8_lossy(&head).into_owned();
+    }
+
+    let tail_bytes: Vec<u8> = tail.into_iter().collect();
+    let head_str = String::from_utf8_lossy(&head);
+    let tail_lossy = String::from_utf8_lossy(&tail_bytes);
+    let tail_str = if tail_lossy.len() > 256 {
+        if let Some(pos) = tail_lossy.find('\n') {
+            &tail_lossy[pos + 1..]
+        } else {
+            tail_lossy.as_ref()
+        }
+    } else {
+        tail_lossy.as_ref()
+    };
+
+    format!("{head_str}\n... [已省略中间 {omitted_bytes} 字节日志] ...\n{tail_str}")
 }
 
 /// Validates a user-provided filesystem path safely across Windows backslashes, spaces, CJK, and Emoji.
@@ -402,5 +474,42 @@ mod tests {
         ));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn drain_pipe_bounded_reads_small_stream_verbatim() {
+        let payload = b"Duration: 00:01:00.00\nStream #0:0: Video: h264\n";
+        let output = drain_pipe_bounded(&payload[..], 1024, 1024).await;
+        assert_eq!(output, String::from_utf8_lossy(payload));
+    }
+
+    #[tokio::test]
+    async fn drain_pipe_bounded_drains_to_eof_and_keeps_head_and_tail() {
+        let head_marker = "HEADER_STREAM_INFO: Video: hevc 3840x2160\n";
+        let middle_line = "WARNING: corrupt macroblock decoding frame padding\n";
+        let tail_marker = "FATAL_FINAL_ERROR: No space left on device\n";
+
+        let mut data = String::from(head_marker);
+        while data.len() < 150 * 1024 {
+            data.push_str(middle_line);
+        }
+        data.push_str(tail_marker);
+
+        let (mut writer, reader) = tokio::io::duplex(4096);
+        let bytes = data.into_bytes();
+        let write_handle = tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            writer.write_all(&bytes).await
+        });
+
+        let drained = drain_pipe_bounded(reader, 256, 2048).await;
+        let write_res = write_handle.await.expect("writer task");
+        assert!(
+            write_res.is_ok(),
+            "pipe must drain completely without EPIPE"
+        );
+        assert!(drained.starts_with("HEADER_STREAM_INFO"));
+        assert!(drained.contains("已省略中间"));
+        assert!(drained.contains(tail_marker.trim()));
     }
 }
