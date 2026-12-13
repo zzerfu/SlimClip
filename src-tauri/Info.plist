@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged into the generated Info.plist by Tauri's bundler.
+  UI strings live in Chinese, so declare the development region and a Chinese
+  display name; the bundle on disk keeps the VideoCompressor name.
+-->
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh_CN</string>
 	<key>CFBundleLocalizations</key>
 	<array>
-		<string>zh_CN</string>
+		<string>zh-Hans</string>
+		<string>en</string>
 	</array>
+	<key>CFBundleName</key>
+	<string>极简视频压缩</string>
+	<key>CFBundleDisplayName</key>
+	<string>极简视频压缩</string>
 </dict>
 </plist>

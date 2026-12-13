@@ -1,7 +1,7 @@
 {
   "name": "videocompressor",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "100% local, air-gapped cross-platform video compressor built with Tauri v2, Rust, React, and static FFmpeg",
   "license": "MIT",
   "type": "module",

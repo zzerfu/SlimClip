@@ -1,6 +1,6 @@
 [package]
 name = "videocompressor"
-version = "0.1.1"
+version = "0.1.2"
 description = "100% local, air-gapped cross-platform video compressor built with Tauri v2 and static FFmpeg"
 authors = ["zzerfu"]
 license = "MIT"

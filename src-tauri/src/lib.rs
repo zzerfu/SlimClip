@@ -2,6 +2,7 @@ mod error;
 mod hardware;
 mod logger;
 mod media_server;
+mod menu;
 mod models;
 mod preset;
 mod probe;
@@ -203,6 +204,11 @@ fn get_log_file_path() -> Option<String> {
 /// Opens or reveals the active application log file in the system file manager.
 #[tauri::command]
 fn open_log_folder(app: tauri::AppHandle) -> Result<(), AppError> {
+    reveal_log_file(&app)
+}
+
+/// Shared implementation for the `open_log_folder` command and the Help menu item.
+fn reveal_log_file(app: &tauri::AppHandle) -> Result<(), AppError> {
     let Some(log_path) = logger::log_file_path() else {
         return Err(AppError::Opener {
             message: String::from("日志系统尚未初始化"),
@@ -258,8 +264,25 @@ pub fn run() {
                 }
             };
             app.manage(media_server);
+
+            match menu::build(app.handle()) {
+                Ok(menu) => {
+                    if let Err(err) = app.set_menu(menu) {
+                        logger::warn("menu", format!("安装中文菜单栏失败: {err}"));
+                    }
+                }
+                Err(err) => logger::warn("menu", format!("构建中文菜单栏失败: {err}")),
+            }
+
             logger::info("app", "VideoCompressor 初始化完成");
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id().as_ref() == menu::MENU_ID_OPEN_LOG_FOLDER {
+                if let Err(err) = reveal_log_file(app) {
+                    logger::error("menu", format!("打开日志文件夹失败: {err}"));
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_sidecar_status,
