@@ -23,6 +23,7 @@ import {
   formatDuration,
   formatEncoderLabel,
   formatTauriError,
+  getMediaStreamUrl,
   isTauriRuntime,
   revealInFolder,
   toSafeAssetUrl,
@@ -154,16 +155,25 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
     const prepareUrls = async () => {
       try {
         if (isTauriRuntime()) {
-          const [safeOrig, safeComp] = await Promise.all([
-            allowAssetFile(inputPath),
-            allowAssetFile(outputPath),
+          const resolveStreamUrl = async (filePath: string) => {
+            const streamUrl = await getMediaStreamUrl(filePath);
+            if (streamUrl) {
+              return streamUrl;
+            }
+            const safePath = await allowAssetFile(filePath);
+            return toSafeAssetUrl(safePath);
+          };
+
+          const [origUrl, compUrl] = await Promise.all([
+            resolveStreamUrl(inputPath),
+            resolveStreamUrl(outputPath),
           ]);
           if (!cancelled) {
             setErrorState(null);
             setMediaState({
               key: mediaKey,
-              origSrc: toSafeAssetUrl(safeOrig),
-              compSrc: toSafeAssetUrl(safeComp),
+              origSrc: origUrl,
+              compSrc: compUrl,
             });
           }
         } else {

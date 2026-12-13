@@ -1,6 +1,7 @@
 mod error;
 mod hardware;
 mod logger;
+mod media_server;
 mod models;
 mod preset;
 mod probe;
@@ -17,6 +18,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::error::AppError;
 use crate::hardware::HardwareProbeCache;
+use crate::media_server::MediaServer;
 use crate::models::{
     CompressionOptions, CompressionResult, EncodingPlanPreview, HardwareCapability, SidecarStatus,
     VideoMetadata,
@@ -42,6 +44,28 @@ fn allow_asset_file(app: tauri::AppHandle, path: String) -> Result<String, AppEr
         })?;
 
     Ok(validated.to_string_lossy().into_owned())
+}
+
+/// Registers an existing local media file on the loopback Byte-Range streaming server (`127.0.0.1`).
+///
+/// Returns an opaque tokenized `http://127.0.0.1:<port>/media/<token>.<ext>` URL so 4K/8K videos
+/// with >1 MB keyframes stream without Tauri `asset://`'s 1000 KB range truncation.
+#[tauri::command]
+fn get_media_stream_url(
+    app: tauri::AppHandle,
+    media_server: tauri::State<'_, Option<MediaServer>>,
+    path: String,
+) -> Result<Option<String>, AppError> {
+    let validated = sidecar::validate_existing_file(&path)?;
+    if let Some(server) = media_server.inner() {
+        return Ok(Some(server.register_file(&validated)));
+    }
+    app.asset_protocol_scope()
+        .allow_file(&validated)
+        .map_err(|err| AppError::AssetScope {
+            message: err.to_string(),
+        })?;
+    Ok(None)
 }
 
 /// Reveals a local input or compressed output file in Finder (macOS) or Explorer (Windows).
@@ -226,12 +250,21 @@ pub fn run() {
             temp_registry.cleanup_orphaned_on_startup();
 
             app.manage(TranscodeManager::new(temp_registry));
+            let media_server = match MediaServer::start() {
+                Ok(server) => Some(server),
+                Err(err) => {
+                    logger::warn("media_server", format!("{err}，将回退到默认 Asset 协议"));
+                    None
+                }
+            };
+            app.manage(media_server);
             logger::info("app", "VideoCompressor 初始化完成");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_sidecar_status,
             allow_asset_file,
+            get_media_stream_url,
             reveal_in_folder,
             probe_video,
             cancel_probe,

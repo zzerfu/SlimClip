@@ -50,6 +50,10 @@ export async function allowAssetFile(path: string): Promise<string> {
   return invoke<string>("allow_asset_file", { path });
 }
 
+export async function getMediaStreamUrl(path: string): Promise<string | null> {
+  return invoke<string | null>("get_media_stream_url", { path });
+}
+
 export async function revealInFolder(path: string): Promise<void> {
   await invoke<void>("reveal_in_folder", { path });
 }
