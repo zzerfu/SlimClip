@@ -76,7 +76,7 @@ jobs:
           echo "release_version=$VERSION" >> "$GITHUB_OUTPUT"
 
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "${{ github.sha }}" --title "VideoCompressor $TAG" --generate-notes
+            gh release create "$TAG" --target "${{ github.sha }}" --title "SlimClip $TAG" --generate-notes
           fi
 
   build-windows:
@@ -223,8 +223,8 @@ jobs:
       - name: Verify macOS Intel bundle code signature
         run: |
           set -euo pipefail
-          codesign -dv --verbose=4 src-tauri/target/x86_64-apple-darwin/release/bundle/macos/VideoCompressor.app
-          codesign --verify --deep --strict --verbose=4 src-tauri/target/x86_64-apple-darwin/release/bundle/macos/VideoCompressor.app
+          codesign -dv --verbose=4 src-tauri/target/x86_64-apple-darwin/release/bundle/macos/SlimClip.app
+          codesign --verify --deep --strict --verbose=4 src-tauri/target/x86_64-apple-darwin/release/bundle/macos/SlimClip.app
 
       - name: Upload macOS Intel DMG to GitHub Release
         env:
@@ -289,8 +289,8 @@ jobs:
       - name: Verify macOS Apple Silicon bundle code signature
         run: |
           set -euo pipefail
-          codesign -dv --verbose=4 src-tauri/target/aarch64-apple-darwin/release/bundle/macos/VideoCompressor.app
-          codesign --verify --deep --strict --verbose=4 src-tauri/target/aarch64-apple-darwin/release/bundle/macos/VideoCompressor.app
+          codesign -dv --verbose=4 src-tauri/target/aarch64-apple-darwin/release/bundle/macos/SlimClip.app
+          codesign --verify --deep --strict --verbose=4 src-tauri/target/aarch64-apple-darwin/release/bundle/macos/SlimClip.app
 
       - name: Upload macOS Apple Silicon DMG to GitHub Release
         env:

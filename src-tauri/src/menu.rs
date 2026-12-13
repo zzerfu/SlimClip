@@ -11,7 +11,7 @@ use tauri::{AppHandle, Runtime};
 pub const MENU_ID_OPEN_LOG_FOLDER: &str = "help.open_log_folder";
 
 /// Display name shown in the application menu and the About panel.
-pub const APP_DISPLAY_NAME: &str = "极简视频压缩";
+pub const APP_DISPLAY_NAME: &str = "SlimClip";
 
 /// Builds the localized menu bar (Chinese titles, native accelerators).
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {

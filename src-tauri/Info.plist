@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Merged into the generated Info.plist by Tauri's bundler.
-  UI strings live in Chinese, so declare the development region and a Chinese
-  display name; the bundle on disk keeps the VideoCompressor name.
+  UI strings live in Chinese, so declare the development region while keeping
+  the SlimClip brand display name consistent across the bundle and menu bar.
 -->
 <plist version="1.0">
 <dict>
@@ -15,8 +15,8 @@
 		<string>en</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>极简视频压缩</string>
+	<string>SlimClip</string>
 	<key>CFBundleDisplayName</key>
-	<string>极简视频压缩</string>
+	<string>SlimClip</string>
 </dict>
 </plist>

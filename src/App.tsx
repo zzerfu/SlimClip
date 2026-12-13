@@ -139,7 +139,7 @@ function App() {
     ) ?? null;
 
   return (
-    <div className="min-h-screen bg-zinc-100 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="flex min-h-screen flex-col bg-zinc-100 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100 md:h-screen md:overflow-hidden">
       <HeaderBar
         sidecarStatus={sidecarStatus}
         hardware={hardware}
@@ -150,9 +150,9 @@ function App() {
         onOpenDiagnostics={() => setDiagnosticsOpen(true)}
       />
 
-      <main className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-6">
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-6 py-5 md:min-h-0 md:overflow-hidden">
         {!inTauri && (
-          <div className="flex items-start gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/30 dark:text-amber-200">
+          <div className="flex shrink-0 items-start gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/30 dark:text-amber-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <div>
               当前处于浏览器预览模式；请在终端运行{" "}
@@ -165,7 +165,7 @@ function App() {
         )}
 
         {inTauri && sidecarStatus && !sidecarStatus.ready && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <span>{sidecarStatus.message}</span>
@@ -181,7 +181,7 @@ function App() {
         )}
 
         {recoveredSessionCount > 0 && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-800 dark:text-sky-200">
+          <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-800 dark:text-sky-200">
             <div className="flex items-center gap-2">
               <RotateCcw className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
               <span>
@@ -201,7 +201,7 @@ function App() {
         )}
 
         {(envError || notice) && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-200">
+          <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-200">
             <span>{envError ?? notice}</span>
             <button
               type="button"
@@ -217,8 +217,11 @@ function App() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="flex flex-col gap-4 lg:col-span-8">
+        <div className="grid flex-1 grid-cols-1 gap-6 md:min-h-0 md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px]">
+          <section
+            aria-label="视频导入与任务队列"
+            className="flex flex-col gap-4 pb-2 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:pr-2"
+          >
             <DropZone
               hasTasks={tasks.length > 0}
               isDraggingOver={isDraggingOver}
@@ -235,9 +238,9 @@ function App() {
               onRemoveTask={(id) => void removeTaskSafe(id)}
               onCompareTask={(id) => setSelectedCompareTaskId(id)}
             />
-          </div>
+          </section>
 
-          <div className="lg:col-span-4">
+          <div className="flex flex-col md:min-h-0">
             <PresetSidebar
               queuedCount={queuedCount}
               cancelTargetCount={cancelTargetCount}

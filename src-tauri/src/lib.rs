@@ -244,14 +244,14 @@ pub fn run() {
                 .path()
                 .app_log_dir()
                 .or_else(|_| app.path().app_local_data_dir().map(|d| d.join("logs")))
-                .unwrap_or_else(|_| std::env::temp_dir().join("VideoCompressor").join("logs"));
+                .unwrap_or_else(|_| std::env::temp_dir().join("SlimClip").join("logs"));
             logger::init(log_dir);
             logger::install_panic_hook();
 
             let data_dir: PathBuf = app
                 .path()
                 .app_local_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("VideoCompressor"));
+                .unwrap_or_else(|_| std::env::temp_dir().join("SlimClip"));
             let temp_registry = Arc::new(TempFileRegistry::init(data_dir));
             temp_registry.cleanup_orphaned_on_startup();
 
@@ -274,7 +274,7 @@ pub fn run() {
                 Err(err) => logger::warn("menu", format!("构建中文菜单栏失败: {err}")),
             }
 
-            logger::info("app", "VideoCompressor 初始化完成");
+            logger::info("app", "SlimClip 初始化完成");
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -302,7 +302,7 @@ pub fn run() {
             open_log_folder
         ])
         .build(tauri::generate_context!())
-        .expect("error while building VideoCompressor application");
+        .expect("error while building SlimClip application");
 
     app.run(|app_handle, event| match event {
         RunEvent::ExitRequested { .. } | RunEvent::Exit => {

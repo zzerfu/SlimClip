@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./docs/banner.svg" alt="VideoCompressor Banner" width="100%" />
+<img src="./docs/banner.svg" alt="SlimClip Banner" width="100%" />
 
 <br />
 <br />
@@ -123,8 +123,8 @@ flowchart LR
 ### 2. 克隆与安装依赖
 
 ```bash
-git clone https://github.com/zzerfu/VideoCompressor.git
-cd VideoCompressor
+git clone https://github.com/zzerfu/SlimClip.git
+cd SlimClip
 npm install
 ```
 
@@ -176,7 +176,7 @@ node scripts/ensure-sidecar-perms.mjs --strict
 ## 项目目录结构
 
 ```text
-VideoCompressor/
+SlimClip/
 ├── docs/
 │   └── banner.svg                       # GitHub 首页矢量 Banner
 ├── scripts/
@@ -218,7 +218,7 @@ VideoCompressor/
 
 - **Windows 黑框抑制**：Rust 侧通过 `std::os::windows::process::CommandExt` 对所有同步与异步 FFmpeg 子进程设置 `.creation_flags(0x08000000)`（`CREATE_NO_WINDOW`），防止弹出 CMD 控制台窗口。
 - **macOS 架构与权限保障**：`externalBin` 同时覆盖 `aarch64-apple-darwin`、`x86_64-apple-darwin` 与 `x86_64-pc-windows-msvc`，并在 `build.rs` 与 `beforeBuildCommand` 中双重校验执行权限。
-- **macOS 签名与 Gatekeeper 说明**：macOS 安装包默认使用完整 bundle 级 Ad-Hoc 签名（`signingIdentity: "-"`，`hardenedRuntime: false`），并在发布 CI 中强制执行 `codesign --verify --deep --strict` 校验，避免 Apple Silicon 链接器残缺签名导致「已损坏」提示；因未接入付费 Apple Developer ID 公证，从浏览器下载后首次打开如遇系统拦截，可在「系统设置 → 隐私与安全性」点击「仍要打开」，或执行 `xattr -cr /Applications/VideoCompressor.app`。
+- **macOS 签名与 Gatekeeper 说明**：macOS 安装包默认使用完整 bundle 级 Ad-Hoc 签名（`signingIdentity: "-"`，`hardenedRuntime: false`），并在发布 CI 中强制执行 `codesign --verify --deep --strict` 校验，避免 Apple Silicon 链接器残缺签名导致「已损坏」提示；因未接入付费 Apple Developer ID 公证，从浏览器下载后首次打开如遇系统拦截，可在「系统设置 → 隐私与安全性」点击「仍要打开」，或执行 `xattr -cr /Applications/SlimClip.app`。
 - **特殊路径安全**：全链路使用 `PathBuf` / `OsStr` 直接向子进程传参（不经过 Shell 字符串拼接），兼容 Windows 反斜杠、空格、中文与 Emoji 文件名并拦截 NUL 字符。
 
 ---

@@ -466,9 +466,26 @@ export const useTaskStore = create<TaskStore>()(
       dismissRecoveredNotice: () => set({ recoveredSessionCount: 0 }),
     }),
     {
-      name: "videocompressor-state-v1",
+      name: "slimclip-state-v1",
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => {
+        if (typeof window !== "undefined") {
+          try {
+            if (!window.localStorage.getItem("slimclip-state-v1")) {
+              const legacy = window.localStorage.getItem(
+                "videocompressor-state-v1",
+              );
+              if (legacy) {
+                window.localStorage.setItem("slimclip-state-v1", legacy);
+                window.localStorage.removeItem("videocompressor-state-v1");
+              }
+            }
+          } catch {
+            // Ignore storage access errors in restricted contexts.
+          }
+        }
+        return localStorage;
+      }),
       partialize: (state) => ({
         tasks: state.tasks,
         globalOptions: state.globalOptions,

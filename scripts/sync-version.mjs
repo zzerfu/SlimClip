@@ -53,14 +53,14 @@ function replaceCargoPackageVersion(cargoTomlText, nextVersion) {
 function replaceCargoLockVersion(cargoLockText, nextVersion) {
   let replaced = false;
   const updated = cargoLockText.replace(
-    /(\[\[package\]\]\r?\nname = "videocompressor"\r?\nversion = ")([^"]+)(")/m,
+    /(\[\[package\]\]\r?\nname = "slimclip"\r?\nversion = ")([^"]+)(")/m,
     (_full, prefix, _oldVersion, suffix) => {
       replaced = true;
       return `${prefix}${nextVersion}${suffix}`;
     },
   );
   if (!replaced) {
-    throw new Error("更新 src-tauri/Cargo.lock 中 videocompressor 包版本失败");
+    throw new Error("更新 src-tauri/Cargo.lock 中 slimclip 包版本失败");
   }
   return updated;
 }

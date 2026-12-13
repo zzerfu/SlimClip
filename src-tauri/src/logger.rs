@@ -86,7 +86,7 @@ pub fn init(log_dir: PathBuf) -> PathBuf {
             let ts = current_timestamp();
             let _ = writeln!(
                 file,
-                "[{ts}] [INFO] [logger] VideoCompressor 日志系统已就绪: {}",
+                "[{ts}] [INFO] [logger] SlimClip 日志系统已就绪: {}",
                 log_path.display()
             );
         }

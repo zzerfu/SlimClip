@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "VideoCompressor",
-  "version": "0.1.2",
-  "identifier": "com.zzerfu.videocompressor",
+  "productName": "SlimClip",
+  "version": "0.2.0",
+  "identifier": "com.zzerfu.slimclip",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "极简视频压缩",
+        "title": "SlimClip",
         "width": 1160,
         "height": 760,
         "minWidth": 920,

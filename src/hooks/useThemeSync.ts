@@ -3,12 +3,15 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauriRuntime } from "../lib/tauri";
 import type { ThemeMode } from "../types/video";
 
-const STORAGE_KEY = "videocompressor-state-v1";
+const STORAGE_KEY = "slimclip-state-v1";
+const LEGACY_STORAGE_KEY = "videocompressor-state-v1";
 const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
 
 export function readPersistedThemeMode(): ThemeMode {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) {
       return "system";
     }

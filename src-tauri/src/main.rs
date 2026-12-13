@@ -139,7 +139,7 @@ mod webview2_check {
             return true;
         }
 
-        let title = to_wide_null("极简视频压缩 缺少运行环境");
+        let title = to_wide_null("SlimClip 缺少运行环境");
         let message = to_wide_null(
             "未检测到 Microsoft Edge WebView2 运行时。\n\n\
              Windows 11 及多数 Windows 10 系统已内置该组件；如当前系统缺失，\n\
@@ -166,7 +166,7 @@ fn main() {
         std::process::exit(1);
     }
 
-    videocompressor_lib::run()
+    slimclip_lib::run()
 }
 
 #[cfg(test)]

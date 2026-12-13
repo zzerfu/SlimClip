@@ -8,7 +8,7 @@ use crate::logger;
 
 const RETRY_BACKOFF_MS: [u64; 5] = [50, 100, 150, 250, 400];
 
-/// Returns `true` only for managed temporary files created by VideoCompressor.
+/// Returns `true` only for managed temporary files created by SlimClip.
 pub fn is_managed_temp_file(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
