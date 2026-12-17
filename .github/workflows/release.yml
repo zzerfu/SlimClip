@@ -39,7 +39,8 @@ permissions:
 # release builds stay reproducible and resilient to upstream latest-tag jumps.
 env:
   FFMPEG_PINNED_VERSION: "9.1"
-  FFMPEG_WIN64_URL: "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
+  FFMPEG_WIN64_URL: "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
+  FFMPEG_WIN64_FALLBACK_URL: "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
   FFMPEG_WIN64_ZIP_SHA256: "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
   FFMPEG_MACOS_X64_URL: "https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip"
   FFMPEG_MACOS_X64_ZIP_SHA256: "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e"
@@ -130,7 +131,22 @@ jobs:
           $extractDir = Join-Path $env:RUNNER_TEMP "ffmpeg-win64-extract"
           if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
 
-          curl.exe -fL --retry 3 "$env:FFMPEG_WIN64_URL" -o $zipPath
+          $urls = @($env:FFMPEG_WIN64_URL, $env:FFMPEG_WIN64_FALLBACK_URL)
+          $downloaded = $false
+          foreach ($url in $urls) {
+            if ([string]::IsNullOrWhiteSpace($url)) { continue }
+            Write-Host "Downloading Windows FFmpeg from $url"
+            if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+            curl.exe -fL --retry 3 --retry-delay 5 --retry-max-time 60 "$url" -o $zipPath
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $zipPath)) {
+              $downloaded = $true
+              break
+            }
+            Write-Warning "Download failed from $url (exit=$LASTEXITCODE), trying next mirror..."
+          }
+          if (-not $downloaded) {
+            throw "Failed to download Windows FFmpeg from all mirrors"
+          }
           $actualSha = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualSha -ne $env:FFMPEG_WIN64_ZIP_SHA256.ToLowerInvariant()) {
             throw "Windows FFmpeg zip SHA-256 mismatch! expected=$($env:FFMPEG_WIN64_ZIP_SHA256) actual=$actualSha"
