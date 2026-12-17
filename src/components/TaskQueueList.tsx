@@ -24,7 +24,9 @@ import type { CompressionTask, TaskStatus } from "../types/video";
 
 interface TaskQueueListProps {
   tasks: CompressionTask[];
+  inspectedTaskId: string | null;
   sidecarReady: boolean;
+  onSelectTask: (taskId: string) => void;
   onStartTask: (taskId: string) => void;
   onPauseTask: (taskId: string) => void;
   onResumeTask: (taskId: string) => void;
@@ -92,7 +94,9 @@ function renderStatusBadge(status: TaskStatus) {
 
 export function TaskQueueList({
   tasks,
+  inspectedTaskId,
   sidecarReady,
+  onSelectTask,
   onStartTask,
   onPauseTask,
   onResumeTask,
@@ -116,11 +120,26 @@ export function TaskQueueList({
         const audioTracks =
           task.metadata?.audioStreamCount ??
           (task.metadata?.audioCodec ? 1 : 0);
+        const isInspected = task.id === inspectedTaskId;
 
         return (
           <div
             key={task.id}
-            className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/65 dark:shadow-none dark:hover:border-zinc-700/80"
+            onClick={(event) => {
+              if (
+                (event.target as HTMLElement).closest(
+                  "button, a, input, select, textarea",
+                )
+              ) {
+                return;
+              }
+              onSelectTask(task.id);
+            }}
+            className={`cursor-pointer rounded-2xl border bg-white p-4 shadow-xs transition dark:bg-zinc-900/65 dark:shadow-none ${
+              isInspected
+                ? "border-emerald-500/55 ring-1 ring-emerald-500/20 dark:border-emerald-500/45"
+                : "border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700/80"
+            }`}
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">

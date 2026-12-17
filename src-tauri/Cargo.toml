@@ -1,6 +1,6 @@
 [package]
 name = "slimclip"
-version = "0.2.0"
+version = "0.2.1"
 description = "100% local, air-gapped cross-platform video compressor built with Tauri v2 and static FFmpeg"
 authors = ["zzerfu"]
 license = "MIT"

@@ -17,6 +17,7 @@ interface TaskStoreState {
   globalOptions: CompressionOptions;
   hardware: HardwareCapability | null;
   sidecarStatus: SidecarStatus | null;
+  selectedTaskId: string | null;
   selectedCompareTaskId: string | null;
   queueRunning: boolean;
   concurrency: number;
@@ -45,6 +46,7 @@ interface TaskStoreActions {
   applyGlobalOptionsToQueuedTasks: () => void;
   setHardware: (hardware: HardwareCapability | null) => void;
   setSidecarStatus: (status: SidecarStatus | null) => void;
+  setSelectedTaskId: (taskId: string | null) => void;
   setSelectedCompareTaskId: (taskId: string | null) => void;
   setQueueRunning: (running: boolean) => void;
   setConcurrency: (concurrency: number) => void;
@@ -146,6 +148,7 @@ export const useTaskStore = create<TaskStore>()(
       globalOptions: DEFAULT_OPTIONS,
       hardware: null,
       sidecarStatus: null,
+      selectedTaskId: null,
       selectedCompareTaskId: null,
       queueRunning: false,
       concurrency: 1,
@@ -156,14 +159,23 @@ export const useTaskStore = create<TaskStore>()(
         set((state) => {
           const existingIds = new Set(state.tasks.map((task) => task.id));
           const uniqueItems = items.filter((item) => !existingIds.has(item.id));
+          const nextTasks = [...state.tasks, ...uniqueItems];
+          const nextSelected =
+            state.selectedTaskId &&
+            nextTasks.some((task) => task.id === state.selectedTaskId)
+              ? state.selectedTaskId
+              : (uniqueItems[0]?.id ?? state.selectedTaskId);
           return {
-            tasks: [...state.tasks, ...uniqueItems],
+            tasks: nextTasks,
+            selectedTaskId: nextSelected,
           };
         }),
 
       removeTask: (taskId) =>
         set((state) => ({
           tasks: state.tasks.filter((task) => task.id !== taskId),
+          selectedTaskId:
+            state.selectedTaskId === taskId ? null : state.selectedTaskId,
           selectedCompareTaskId:
             state.selectedCompareTaskId === taskId
               ? null
@@ -176,11 +188,15 @@ export const useTaskStore = create<TaskStore>()(
             (task) => task.status !== "completed",
           );
           const selectedStillExists = remaining.some(
+            (task) => task.id === state.selectedTaskId,
+          );
+          const compareStillExists = remaining.some(
             (task) => task.id === state.selectedCompareTaskId,
           );
           return {
             tasks: remaining,
-            selectedCompareTaskId: selectedStillExists
+            selectedTaskId: selectedStillExists ? state.selectedTaskId : null,
+            selectedCompareTaskId: compareStillExists
               ? state.selectedCompareTaskId
               : null,
           };
@@ -452,6 +468,8 @@ export const useTaskStore = create<TaskStore>()(
       setHardware: (hardware) => set({ hardware }),
 
       setSidecarStatus: (sidecarStatus) => set({ sidecarStatus }),
+
+      setSelectedTaskId: (selectedTaskId) => set({ selectedTaskId }),
 
       setSelectedCompareTaskId: (selectedCompareTaskId) =>
         set({ selectedCompareTaskId }),

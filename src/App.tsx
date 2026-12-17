@@ -29,6 +29,8 @@ function App() {
 
   useThemeSync(themeMode);
   const clearCompleted = useTaskStore((state) => state.clearCompleted);
+  const selectedTaskId = useTaskStore((state) => state.selectedTaskId);
+  const setSelectedTaskId = useTaskStore((state) => state.setSelectedTaskId);
   const selectedCompareTaskId = useTaskStore(
     (state) => state.selectedCompareTaskId,
   );
@@ -138,6 +140,12 @@ function App() {
       (t) => t.id === selectedCompareTaskId && t.status === "completed",
     ) ?? null;
 
+  const inspectedTaskId =
+    tasks.find((t) => t.id === selectedTaskId && t.metadata)?.id ??
+    tasks.find((t) => t.status === "queued" && t.metadata)?.id ??
+    tasks.find((t) => t.metadata)?.id ??
+    null;
+
   return (
     <div className="flex min-h-screen flex-col bg-zinc-100 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100 md:h-screen md:overflow-hidden">
       <HeaderBar
@@ -217,7 +225,7 @@ function App() {
           </div>
         )}
 
-        <div className="grid flex-1 grid-cols-1 gap-6 md:min-h-0 md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="grid flex-1 grid-cols-1 gap-6 md:min-h-0 md:grid-cols-[minmax(0,1fr)_360px] lg:grid-cols-[minmax(0,1fr)_400px]">
           <section
             aria-label="视频导入与任务队列"
             className="flex flex-col gap-4 pb-2 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:pr-2"
@@ -230,7 +238,9 @@ function App() {
 
             <TaskQueueList
               tasks={tasks}
+              inspectedTaskId={inspectedTaskId}
               sidecarReady={Boolean(sidecarStatus?.ready)}
+              onSelectTask={(id) => setSelectedTaskId(id)}
               onStartTask={(id) => void startSingleTask(id)}
               onPauseTask={(id) => void pauseTask(id)}
               onResumeTask={(id) => void resumeTask(id)}
