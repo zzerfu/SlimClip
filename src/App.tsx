@@ -154,7 +154,6 @@ function App() {
         probingHardware={probingHardware}
         themeMode={themeMode}
         onChangeThemeMode={setThemeMode}
-        onRefreshHardware={() => void refreshEnvironment(true)}
         onOpenDiagnostics={() => setDiagnosticsOpen(true)}
       />
 
