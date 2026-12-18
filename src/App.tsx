@@ -147,7 +147,7 @@ function App() {
     null;
 
   return (
-    <div className="flex min-h-screen flex-col bg-zinc-100 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100 md:h-screen md:overflow-hidden">
+    <div className="flex min-h-screen flex-col border border-zinc-200/80 bg-zinc-100 text-zinc-900 transition-colors dark:border-zinc-800/90 dark:bg-zinc-950 dark:text-zinc-100 md:h-screen md:overflow-hidden">
       <HeaderBar
         sidecarStatus={sidecarStatus}
         hardware={hardware}

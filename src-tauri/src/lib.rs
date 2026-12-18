@@ -2,6 +2,7 @@ mod error;
 mod hardware;
 mod logger;
 mod media_server;
+#[cfg(target_os = "macos")]
 mod menu;
 mod models;
 mod preset;
@@ -234,7 +235,7 @@ fn reveal_log_file(app: &tauri::AppHandle) -> Result<(), AppError> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(HardwareProbeCache::default())
         .manage(ProbeManager::default())
         .plugin(tauri_plugin_opener::init())
@@ -265,6 +266,7 @@ pub fn run() {
             };
             app.manage(media_server);
 
+            #[cfg(target_os = "macos")]
             match menu::build(app.handle()) {
                 Ok(menu) => {
                     if let Err(err) = app.set_menu(menu) {
@@ -276,14 +278,18 @@ pub fn run() {
 
             logger::info("app", "SlimClip 初始化完成");
             Ok(())
-        })
-        .on_menu_event(|app, event| {
-            if event.id().as_ref() == menu::MENU_ID_OPEN_LOG_FOLDER {
-                if let Err(err) = reveal_log_file(app) {
-                    logger::error("menu", format!("打开日志文件夹失败: {err}"));
-                }
+        });
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_menu_event(|app, event| {
+        if event.id().as_ref() == menu::MENU_ID_OPEN_LOG_FOLDER {
+            if let Err(err) = reveal_log_file(app) {
+                logger::error("menu", format!("打开日志文件夹失败: {err}"));
             }
-        })
+        }
+    });
+
+    let app = builder
         .invoke_handler(tauri::generate_handler![
             get_sidecar_status,
             allow_asset_file,
