@@ -592,7 +592,7 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 dark:bg-black/85"
+      className="absolute inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 dark:bg-black/75"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -605,33 +605,33 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
         aria-modal="true"
         aria-labelledby="split-compare-modal-title"
         tabIndex={-1}
-        className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl outline-none dark:border-zinc-800 dark:bg-zinc-950"
+        className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-[24px] border border-slate-200/80 bg-white shadow-[0_16px_48px_rgba(15,23,42,0.12)] outline-none dark:border-slate-800 dark:bg-[#161a22]"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-zinc-50 px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-900/90">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-6 py-4 dark:border-slate-800/80 dark:bg-[#161a22]">
           <div className="min-w-0">
             <h2
               id="split-compare-modal-title"
-              className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100"
+              className="truncate text-[15px] font-semibold text-slate-900 dark:text-slate-100"
             >
               画质与体积实时对比 · {task.metadata?.fileName ?? result.inputPath}
             </h2>
-            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              通过本地安全协议流式加载原片与压缩成品，零上传无缓冲
+            <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
+              本地回环流式加载原片与压缩成品，零上传无缓冲
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex rounded-lg border border-zinc-200 bg-white p-0.5 text-xs dark:border-zinc-700 dark:bg-zinc-950">
+            <div className="flex rounded-xl bg-[#f5f6f8] p-1 text-xs dark:bg-[#1e232d]">
               <button
                 type="button"
                 onClick={() => {
                   pauseBoth();
                   setViewMode("split");
                 }}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 font-medium transition ${
                   viewMode === "split"
-                    ? "bg-emerald-600 text-white dark:bg-emerald-500 dark:text-zinc-950"
-                    : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
+                    ? "bg-blue-600 text-white dark:bg-blue-500"
+                    : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                 }`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -643,10 +643,10 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                   pauseBoth();
                   setViewMode("side");
                 }}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 font-medium transition ${
                   viewMode === "side"
-                    ? "bg-emerald-600 text-white dark:bg-emerald-500 dark:text-zinc-950"
-                    : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
+                    ? "bg-blue-600 text-white dark:bg-blue-500"
+                    : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                 }`}
               >
                 <Columns2 className="h-3.5 w-3.5" />
@@ -657,7 +657,7 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-500 transition hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+              className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-400 transition hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-[#1e232d] dark:text-slate-400 dark:hover:text-slate-100"
               aria-label="关闭对比窗口"
             >
               <X className="h-4 w-4" />
@@ -665,17 +665,17 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-zinc-950 p-4 dark:bg-black/90">
+        <div className="flex-1 overflow-y-auto bg-[#0e1116] p-4">
           {loadError ? (
-            <div className="flex h-80 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-rose-200">
+            <div className="flex h-80 items-center justify-center rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-200">
               加载本地视频失败：{loadError}
             </div>
           ) : !origSrc || !compSrc ? (
-            <div className="flex h-80 items-center justify-center text-xs text-zinc-400">
-              正在授权并加载本地视频对比流...
+            <div className="flex h-80 items-center justify-center text-xs text-slate-400">
+              正在加载本地视频对比流...
             </div>
           ) : viewMode === "split" ? (
-            <div className="mx-auto w-full rounded-xl border border-zinc-800 bg-black p-0.5">
+            <div className="mx-auto w-full rounded-2xl border border-slate-800 bg-black p-0.5">
               <div
                 ref={stageRef}
                 onPointerDown={(e) => {
@@ -762,10 +762,10 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                   </div>
                 </div>
 
-                <div className="pointer-events-none absolute top-3 left-3 z-20 rounded-md bg-black/75 px-2.5 py-1 text-[11px] font-medium text-zinc-100 ring-1 ring-white/15">
+                <div className="pointer-events-none absolute top-3 left-3 z-20 rounded-lg bg-black/70 px-2.5 py-1 text-[11px] font-medium text-slate-100 ring-1 ring-white/15">
                   压缩前（原片 · {formatBytes(result.inputSizeBytes)}）
                 </div>
-                <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-md bg-emerald-950/85 px-2.5 py-1 text-[11px] font-medium text-emerald-200 ring-1 ring-emerald-400/30">
+                <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-lg bg-blue-950/85 px-2.5 py-1 text-[11px] font-medium text-blue-100 ring-1 ring-blue-400/35">
                   压缩后（{formatBytes(result.outputSizeBytes)}）
                 </div>
 
@@ -778,7 +778,7 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                   className="pointer-events-none absolute inset-y-0 z-20 -translate-x-1/2"
                 >
                   <div className="h-full w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.8)]" />
-                  <div className="absolute top-1/2 left-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-zinc-900/90 text-white shadow-lg">
+                  <div className="absolute top-1/2 left-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/85 bg-slate-900/90 text-white shadow-md">
                     <ChevronLeft className="h-3.5 w-3.5 -mr-0.5" />
                     <ChevronRight className="h-3.5 w-3.5 -ml-0.5" />
                   </div>
@@ -787,8 +787,8 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div className="overflow-hidden rounded-xl border border-zinc-800 bg-black">
-                <div className="border-b border-zinc-800 bg-zinc-900/80 px-3 py-1.5 text-xs font-medium text-zinc-200">
+              <div className="overflow-hidden rounded-2xl border border-slate-800 bg-black">
+                <div className="border-b border-slate-800 bg-slate-900/90 px-3.5 py-2 text-xs font-medium text-slate-200">
                   压缩前 · {formatBytes(result.inputSizeBytes)}
                 </div>
                 <video
@@ -813,8 +813,8 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                 />
               </div>
 
-              <div className="overflow-hidden rounded-xl border border-emerald-500/30 bg-black">
-                <div className="border-b border-zinc-800 bg-emerald-950/30 px-3 py-1.5 text-xs font-medium text-emerald-200">
+              <div className="overflow-hidden rounded-2xl border border-blue-500/35 bg-black">
+                <div className="border-b border-slate-800 bg-blue-950/35 px-3.5 py-2 text-xs font-medium text-blue-200">
                   压缩后 · {formatBytes(result.outputSizeBytes)}
                 </div>
                 <video
@@ -845,13 +845,13 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
           )}
         </div>
 
-        <div className="border-t border-zinc-200 bg-zinc-50 px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-900/90">
+        <div className="border-t border-slate-100 bg-white px-6 py-4 dark:border-slate-800/80 dark:bg-[#161a22]">
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => void togglePlay()}
               disabled={Boolean(loadError) || !origSrc || !compSrc}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 dark:bg-emerald-500 dark:text-zinc-950 dark:hover:bg-emerald-400"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-400"
             >
               {isPlaying ? (
                 <>
@@ -871,7 +871,7 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                 type="button"
                 disabled={Boolean(loadError) || !origSrc || !compSrc}
                 onClick={() => nudgeStep(-0.1)}
-                className="rounded-lg border border-zinc-300 bg-white px-2 py-1 font-mono text-[11px] text-zinc-700 hover:border-zinc-400 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-zinc-500"
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11px] text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-[#1e232d] dark:text-slate-300"
               >
                 -0.1 秒
               </button>
@@ -879,14 +879,14 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                 type="button"
                 disabled={Boolean(loadError) || !origSrc || !compSrc}
                 onClick={() => nudgeStep(0.1)}
-                className="rounded-lg border border-zinc-300 bg-white px-2 py-1 font-mono text-[11px] text-zinc-700 hover:border-zinc-400 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-zinc-500"
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11px] text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-[#1e232d] dark:text-slate-300"
               >
                 +0.1 秒
               </button>
             </div>
 
             <div className="flex min-w-[200px] flex-1 items-center gap-2.5 text-xs">
-              <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+              <span className="font-mono text-[11px] tabular-nums text-slate-400 dark:text-slate-500">
                 {formatDuration(currentTime)}
               </span>
               <input
@@ -898,9 +898,9 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                 disabled={Boolean(loadError) || !origSrc || !compSrc}
                 aria-label="播放进度"
                 onChange={(e) => seekBoth(Number(e.target.value))}
-                className="h-1.5 flex-1 cursor-pointer accent-emerald-600 disabled:opacity-50 dark:accent-emerald-500"
+                className="h-1.5 flex-1 cursor-pointer accent-blue-600 disabled:opacity-50 dark:accent-blue-500"
               />
-              <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+              <span className="font-mono text-[11px] tabular-nums text-slate-400 dark:text-slate-500">
                 {formatDuration(duration)}
               </span>
             </div>
@@ -914,7 +914,7 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                   }
                   setIsMuted((m) => !m);
                 }}
-                className="rounded-lg border border-zinc-300 bg-white p-1.5 text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-zinc-500"
+                className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-[#1e232d] dark:text-slate-300"
                 title={isMuted ? "开启声音" : "静音"}
                 aria-label={isMuted ? "开启声音" : "静音"}
               >
@@ -937,11 +937,11 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                   setVolume(next);
                   setIsMuted(next === 0);
                 }}
-                className="h-1.5 w-16 cursor-pointer accent-emerald-600 dark:accent-emerald-500"
+                className="h-1.5 w-16 cursor-pointer accent-blue-600 dark:accent-blue-500"
               />
 
               <div
-                className="flex items-center rounded-lg border border-zinc-200 bg-white p-0.5 text-[11px] dark:border-zinc-800 dark:bg-zinc-950"
+                className="flex items-center rounded-xl bg-[#f5f6f8] p-0.5 text-[11px] dark:bg-[#1e232d]"
                 role="group"
                 aria-label="声源选择"
               >
@@ -954,10 +954,10 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                       setIsMuted(false);
                     }
                   }}
-                  className={`rounded px-2 py-0.5 transition ${
+                  className={`rounded-lg px-2 py-1 transition ${
                     audioSource === "orig" && !isMuted
-                      ? "bg-sky-500/20 font-semibold text-sky-700 dark:text-sky-300"
-                      : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                      ? "bg-blue-600 font-semibold text-white dark:bg-blue-500"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                   }`}
                 >
                   原片音
@@ -971,10 +971,10 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
                       setIsMuted(false);
                     }
                   }}
-                  className={`rounded px-2 py-0.5 transition ${
+                  className={`rounded-lg px-2 py-1 transition ${
                     audioSource === "comp" && !isMuted
-                      ? "bg-emerald-500/20 font-semibold text-emerald-700 dark:text-emerald-300"
-                      : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                      ? "bg-blue-600 font-semibold text-white dark:bg-blue-500"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                   }`}
                 >
                   成品音
@@ -982,51 +982,61 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
               </div>
             </div>
 
-            <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="flex items-center gap-0.5 rounded-xl bg-[#f5f6f8] p-0.5 dark:bg-[#1e232d]">
               {PLAYBACK_RATES.map((rate) => (
                 <button
                   key={rate}
                   type="button"
                   onClick={() => setPlaybackRate(rate)}
-                  className={`rounded px-2 py-0.5 font-mono text-[11px] transition ${
+                  className={`rounded-lg px-2 py-1 font-mono text-[11px] transition ${
                     playbackRate === rate
-                      ? "bg-zinc-900 font-semibold text-white dark:bg-zinc-200 dark:text-zinc-950"
-                      : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                      ? "bg-blue-600 font-semibold text-white dark:bg-blue-500"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                   }`}
                 >
-                  {rate} 倍
+                  {rate}x
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-3 text-xs dark:border-zinc-800/80">
-            <div className="flex flex-wrap items-center gap-4 text-zinc-700 dark:text-zinc-300">
-              <span>
-                原片：
-                <strong className="font-mono">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-3.5 dark:border-slate-800/80">
+            <div className="flex flex-wrap items-center gap-6">
+              <div>
+                <div className="text-[10px] text-slate-400 dark:text-slate-500">
+                  原片体积
+                </div>
+                <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">
                   {formatBytes(result.inputSizeBytes)}
-                </strong>
-              </span>
-              <span>
-                成品：
-                <strong
-                  className={`font-mono ${isSaved ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}
-                >
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-400 dark:text-slate-500">
+                  成品体积
+                </div>
+                <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">
                   {formatBytes(result.outputSizeBytes)}
-                </strong>
-              </span>
-              <span>
-                {isSaved ? "净节省：" : "体积增大："}
-                <strong
-                  className={`font-mono ${isSaved ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}
-                >
-                  {isSaved
-                    ? `${formatBytes(absBytes)} (${absPercent.toFixed(1)}%)`
-                    : `+${formatBytes(absBytes)} (+${absPercent.toFixed(1)}%)`}
-                </strong>
-              </span>
-              <span className="rounded border border-zinc-200 bg-white px-2 py-0.5 font-mono text-[11px] text-sky-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-sky-300">
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-400 dark:text-slate-500">
+                  {isSaved ? "净节省空间" : "体积变化"}
+                </div>
+                <div className="mt-0.5 flex items-center gap-2">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums ${
+                      isSaved
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+                        : "bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400"
+                    }`}
+                  >
+                    {isSaved
+                      ? `-${formatBytes(absBytes)} (${absPercent.toFixed(1)}%)`
+                      : `+${formatBytes(absBytes)} (+${absPercent.toFixed(1)}%)`}
+                  </span>
+                </div>
+              </div>
+              <span className="rounded-lg bg-[#f5f6f8] px-2.5 py-1 font-mono text-[11px] text-slate-500 dark:bg-[#1e232d] dark:text-slate-400">
                 {formatEncoderLabel(result.encoderUsed)}
                 {result.usedFallback ? "（软件回退）" : ""}
               </span>
@@ -1035,7 +1045,7 @@ export function SplitCompareModal({ task, onClose }: SplitCompareModalProps) {
             <button
               type="button"
               onClick={() => void revealInFolder(result.outputPath)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:border-zinc-500"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-blue-600 transition hover:border-blue-200 hover:bg-blue-50/70 dark:border-slate-700 dark:bg-[#1e232d] dark:text-blue-400 dark:hover:bg-blue-500/10"
             >
               <FolderSearch className="h-3.5 w-3.5" />
               在文件夹中显示成品

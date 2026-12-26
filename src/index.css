@@ -4,11 +4,11 @@
 
 @layer base {
   :root {
-    --app-bg: #f4f4f5;
-    --app-fg: #18181b;
-    --scrollbar-track: #f4f4f5;
-    --scrollbar-thumb: #d4d4d8;
-    --scrollbar-thumb-hover: #a1a1aa;
+    --app-bg: #f5f6f8;
+    --app-fg: #0f172a;
+    --scrollbar-track: transparent;
+    --scrollbar-thumb: #d5dae2;
+    --scrollbar-thumb-hover: #aeb6c4;
     color-scheme: light dark;
     font-family:
       "PingFang SC",
@@ -27,37 +27,38 @@
 
   @media (prefers-color-scheme: dark) {
     :root:not(.light) {
-      --app-bg: #09090b;
-      --app-fg: #f4f4f5;
-      --scrollbar-track: #09090b;
-      --scrollbar-thumb: #27272a;
-      --scrollbar-thumb-hover: #3f3f46;
+      --app-bg: #0e1116;
+      --app-fg: #f1f5f9;
+      --scrollbar-track: transparent;
+      --scrollbar-thumb: #2b3240;
+      --scrollbar-thumb-hover: #3e4759;
     }
   }
 
   :root.light {
-    --app-bg: #f4f4f5;
-    --app-fg: #18181b;
-    --scrollbar-track: #f4f4f5;
-    --scrollbar-thumb: #d4d4d8;
-    --scrollbar-thumb-hover: #a1a1aa;
+    --app-bg: #f5f6f8;
+    --app-fg: #0f172a;
+    --scrollbar-track: transparent;
+    --scrollbar-thumb: #d5dae2;
+    --scrollbar-thumb-hover: #aeb6c4;
     color-scheme: light;
   }
 
   :root.dark {
-    --app-bg: #09090b;
-    --app-fg: #f4f4f5;
-    --scrollbar-track: #09090b;
-    --scrollbar-thumb: #27272a;
-    --scrollbar-thumb-hover: #3f3f46;
+    --app-bg: #0e1116;
+    --app-fg: #f1f5f9;
+    --scrollbar-track: transparent;
+    --scrollbar-thumb: #2b3240;
+    --scrollbar-thumb-hover: #3e4759;
     color-scheme: dark;
   }
 
   html,
   body,
   #root {
+    height: 100%;
     min-height: 100%;
-    background-color: var(--app-bg);
+    background-color: transparent;
     color: var(--app-fg);
   }
 
@@ -66,8 +67,8 @@
   }
 
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
   }
 
   ::-webkit-scrollbar-track {

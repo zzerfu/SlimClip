@@ -19,6 +19,8 @@ interface HeaderBarProps {
   hardware: HardwareCapability | null;
   probingHardware: boolean;
   themeMode: ThemeMode;
+  isMaximized: boolean;
+  onMaximizedChange: (maximized: boolean) => void;
   onChangeThemeMode: (mode: ThemeMode) => void;
   onOpenDiagnostics: () => void;
 }
@@ -77,10 +79,11 @@ export function HeaderBar({
   hardware,
   probingHardware,
   themeMode,
+  isMaximized,
+  onMaximizedChange,
   onChangeThemeMode,
   onOpenDiagnostics,
 }: HeaderBarProps) {
-  const [isMaximized, setIsMaximized] = useState(false);
   const [isWindowFocused, setIsWindowFocused] = useState(true);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
@@ -94,43 +97,9 @@ export function HeaderBar({
     const handleBlur = () => setIsWindowFocused(false);
     window.addEventListener("focus", handleFocus);
     window.addEventListener("blur", handleBlur);
-
-    let unlistenResize: (() => void) | null = null;
-    let cancelled = false;
-
-    if (isTauriRuntime()) {
-      const appWindow = getCurrentWindow();
-      const syncMaximized = () => {
-        void appWindow
-          .isMaximized()
-          .then((maximized) => {
-            if (!cancelled) {
-              setIsMaximized(maximized);
-            }
-          })
-          .catch(() => {});
-      };
-
-      syncMaximized();
-      void appWindow
-        .onResized(() => {
-          syncMaximized();
-        })
-        .then((unlisten) => {
-          if (cancelled) {
-            unlisten();
-          } else {
-            unlistenResize = unlisten;
-          }
-        })
-        .catch(() => {});
-    }
-
     return () => {
-      cancelled = true;
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("blur", handleBlur);
-      unlistenResize?.();
     };
   }, []);
 
@@ -151,7 +120,7 @@ export function HeaderBar({
     void appWindow
       .toggleMaximize()
       .then(() => appWindow.isMaximized())
-      .then((maximized) => setIsMaximized(maximized))
+      .then((maximized) => onMaximizedChange(maximized))
       .catch(() => {});
   };
 
@@ -181,7 +150,7 @@ export function HeaderBar({
       void appWindow
         .toggleMaximize()
         .then(() => appWindow.isMaximized())
-        .then((maximized) => setIsMaximized(maximized))
+        .then((maximized) => onMaximizedChange(maximized))
         .catch(() => {});
     } else {
       void appWindow.startDragging().catch(() => {});
@@ -254,7 +223,7 @@ export function HeaderBar({
   return (
     <header
       onMouseDown={handleHeaderMouseDown}
-      className="sticky top-0 z-20 flex h-11 w-full shrink-0 select-none items-center justify-between border-b border-zinc-200/80 bg-zinc-100/90 backdrop-blur-md dark:border-zinc-800/70 dark:bg-zinc-950/90"
+      className="sticky top-0 z-20 flex h-11 w-full shrink-0 select-none items-center justify-between border-b border-slate-200/75 bg-[#f5f6f8]/90 backdrop-blur-md dark:border-slate-800/70 dark:bg-[#0e1116]/90"
     >
       {/* Left: macOS Traffic Lights (on macOS) + Minimal App Identity */}
       <div className="flex min-w-0 items-center gap-3 pl-3.5">
@@ -358,10 +327,10 @@ export function HeaderBar({
             draggable={false}
             className="h-5 w-5 shrink-0 rounded-md"
           />
-          <h1 className="truncate text-[13px] font-semibold tracking-tight text-zinc-800 dark:text-zinc-100">
+          <h1 className="truncate text-[13px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
             SlimClip
           </h1>
-          <span className="font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+          <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">
             v{__APP_VERSION__}
           </span>
         </div>
@@ -374,24 +343,24 @@ export function HeaderBar({
             type="button"
             onClick={onOpenDiagnostics}
             title={statusTooltip}
-            className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition ${
+            className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition ${
               sidecarWarning
-                ? "bg-amber-500/15 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
-                : "text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100"
+                ? "bg-red-50 text-red-600 hover:bg-red-100/80 dark:bg-red-500/15 dark:text-red-400"
+                : "text-slate-600 hover:bg-white/90 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-100"
             }`}
           >
             {probingHardware ? (
-              <Loader2 className="h-3 w-3 animate-spin text-zinc-500" />
+              <Loader2 className="h-3 w-3 animate-spin text-blue-600 dark:text-blue-400" />
             ) : (
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   sidecarWarning
-                    ? "bg-amber-500"
+                    ? "bg-red-500"
                     : hwActive
                       ? "bg-emerald-500"
                       : sidecarStatus?.ready
-                        ? "bg-sky-500"
-                        : "bg-zinc-400"
+                        ? "bg-blue-500"
+                        : "bg-slate-400"
                 }`}
               />
             )}
@@ -406,10 +375,10 @@ export function HeaderBar({
               aria-label={`外观主题：${themeInfo.label}`}
               aria-haspopup="menu"
               aria-expanded={themeMenuOpen}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${
                 themeMenuOpen
-                  ? "bg-zinc-200/80 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
-                  : "text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100"
+                  ? "bg-white text-blue-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-blue-400 dark:ring-slate-700"
+                  : "text-slate-500 hover:bg-white/90 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-100"
               }`}
             >
               <ThemeIcon className="h-3.5 w-3.5" />
@@ -419,7 +388,7 @@ export function HeaderBar({
               role="menu"
               aria-label="选择外观主题"
               aria-hidden={!themeMenuOpen}
-              className={`absolute top-full right-0 z-40 mt-1.5 w-32 origin-top-right rounded-xl border border-zinc-200/90 bg-white/95 p-1 shadow-lg ring-1 ring-black/5 backdrop-blur-md transition-[opacity,transform] duration-200 ease-out dark:border-zinc-800 dark:bg-zinc-900/95 dark:ring-white/5 ${
+              className={`absolute top-full right-0 z-40 mt-1.5 w-32 origin-top-right rounded-2xl border border-slate-200/85 bg-white/98 p-1.5 shadow-[0_8px_24px_rgba(15,23,42,0.08)] backdrop-blur-md transition-[opacity,transform] duration-200 ease-out dark:border-slate-800 dark:bg-[#161a22]/98 dark:shadow-[0_10px_28px_rgba(0,0,0,0.45)] ${
                 themeMenuOpen
                   ? "pointer-events-auto translate-y-0 scale-100 opacity-100"
                   : "pointer-events-none -translate-y-1.5 scale-95 opacity-0"
@@ -435,10 +404,10 @@ export function HeaderBar({
                     aria-checked={active}
                     tabIndex={themeMenuOpen ? 0 : -1}
                     onClick={() => handleSelectTheme(mode)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
                       active
-                        ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-                        : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800/90 dark:hover:text-zinc-100"
+                        ? "bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400"
+                        : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-slate-100"
                     }`}
                   >
                     <span className="inline-flex items-center gap-2">
@@ -457,7 +426,7 @@ export function HeaderBar({
           <>
             <span
               aria-hidden="true"
-              className="h-4 w-px shrink-0 bg-zinc-200 dark:bg-zinc-800"
+              className="h-4 w-px shrink-0 bg-slate-200 dark:bg-slate-800"
             />
             <div
               data-no-drag="true"
@@ -470,7 +439,7 @@ export function HeaderBar({
                 onClick={handleMinimize}
                 title="最小化"
                 aria-label="最小化"
-                className="inline-flex w-11 items-center justify-center text-zinc-600 transition hover:bg-zinc-200/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                className="inline-flex w-11 items-center justify-center text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               >
                 <Minus className="h-3.5 w-3.5" />
               </button>
@@ -479,7 +448,7 @@ export function HeaderBar({
                 onClick={handleToggleMaximize}
                 title={isMaximized ? "还原窗口" : "最大化窗口"}
                 aria-label={isMaximized ? "还原窗口" : "最大化窗口"}
-                className="inline-flex w-11 items-center justify-center text-zinc-600 transition hover:bg-zinc-200/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                className="inline-flex w-11 items-center justify-center text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               >
                 {isMaximized ? (
                   <svg
@@ -511,7 +480,7 @@ export function HeaderBar({
                 onClick={handleClose}
                 title="关闭窗口"
                 aria-label="关闭窗口"
-                className="inline-flex w-11 items-center justify-center text-zinc-600 transition hover:bg-rose-600 hover:text-white dark:text-zinc-400 dark:hover:bg-rose-600 dark:hover:text-white"
+                className="inline-flex w-11 items-center justify-center text-slate-500 transition hover:bg-red-600 hover:text-white dark:text-slate-400 dark:hover:bg-red-600 dark:hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
